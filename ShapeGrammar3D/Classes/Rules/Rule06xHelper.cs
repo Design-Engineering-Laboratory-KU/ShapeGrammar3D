@@ -104,7 +104,10 @@ namespace ShapeGrammar3D.Classes.Rules
 
         /// <summary>
         /// Canonical unordered-pair key for two base curves (reference equality).
-        /// <c>.First</c> always has a hash &lt;= <c>.Second</c>.
+        /// <c>.First</c> is the curve that comes first in <see cref="CompareGeometry"/>
+        /// order, so the same geometry always gives the same First/Second. (Ordering
+        /// by object hash code, as before, changed from run to run and with it which
+        /// curve the braces are measured along, so seeded runs were not repeatable.)
         /// </summary>
         public readonly struct CurvePairKey : IEquatable<CurvePairKey>
         {
@@ -113,9 +116,7 @@ namespace ShapeGrammar3D.Classes.Rules
 
             public CurvePairKey(Curve a, Curve b)
             {
-                var ha = System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(a);
-                var hb = System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(b);
-                if (ha <= hb)
+                if (CompareGeometry(a, b) <= 0)
                 {
                     First = a;
                     Second = b;
@@ -125,6 +126,33 @@ namespace ShapeGrammar3D.Classes.Rules
                     First = b;
                     Second = a;
                 }
+            }
+
+            /// <summary>
+            /// Orders curves by start point, then end point, then length (lexicographic,
+            /// X before Y before Z). Falls back to the object hash only for coincident curves.
+            /// </summary>
+            public static int CompareGeometry(Curve a, Curve b)
+            {
+                if (ReferenceEquals(a, b)) return 0;
+                if (a == null) return -1;
+                if (b == null) return 1;
+                int c = ComparePoints(a.PointAtStart, b.PointAtStart);
+                if (c != 0) return c;
+                c = ComparePoints(a.PointAtEnd, b.PointAtEnd);
+                if (c != 0) return c;
+                c = a.GetLength().CompareTo(b.GetLength());
+                if (c != 0) return c;
+                return System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(a)
+                    .CompareTo(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(b));
+            }
+
+            private static int ComparePoints(Point3d p, Point3d q)
+            {
+                int c = p.X.CompareTo(q.X);
+                if (c != 0) return c;
+                c = p.Y.CompareTo(q.Y);
+                return c != 0 ? c : p.Z.CompareTo(q.Z);
             }
 
             public bool Equals(CurvePairKey other)
