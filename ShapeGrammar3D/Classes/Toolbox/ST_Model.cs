@@ -27,7 +27,8 @@ namespace ShapeGrammar3D.Classes.Toolbox
         public List<Node> Nodes { get; private set; }
         public double Weight { get; private set; }
         public List<bool> Validity { get; private set; } = new List<bool>();
-        public DenseColumnMajorStorage<double> KG { get; set; } = null;
+        /// <summary>Global stiffness matrix without boundary conditions (sparse).</summary>
+        public CompressedColumnStorage<double> KG { get; set; } = null;
         public DenseColumnMajorStorage<double> LM { get; set; } = null;
         public List<double[]> Disps { get; private set; } = new List<double[]>();
         public int[] LCs { get; private set; }

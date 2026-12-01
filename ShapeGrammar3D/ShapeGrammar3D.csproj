@@ -52,6 +52,10 @@
   </ItemGroup>
   
   <ItemGroup>
+    <InternalsVisibleTo Include="ShapeGrammar3D.UnitTests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="CSparse" Version="4.3.0" />
     <PackageReference Include="Grasshopper" Version="8.0.23304.9001" ExcludeAssets="runtime" />
   </ItemGroup>

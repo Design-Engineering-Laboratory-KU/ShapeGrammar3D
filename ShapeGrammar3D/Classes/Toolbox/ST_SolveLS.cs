@@ -44,17 +44,14 @@ namespace ShapeGrammar3D.Classes.Toolbox
         {
             bool profile = ProfileMsAccumulator != null;
             var sw = profile ? new Stopwatch() : null;
+            int dispLen = N_DOF * Mdl.Nodes.Count;
 
-            // global stiffness matrix
+            // global stiffness matrix (sparse: a frame has ~12 non-zeros per row, so a
+            // dense N×N matrix wasted O(N²) memory and time in assembly and BC handling)
             if (profile) sw.Restart();
-            DenseMatrix kG = CreateGlobalStiffMX();
+            CompressedColumnStorage<double> kG = CreateGlobalStiffMX();
+            Mdl.KG = kG;
             if (profile) Accum(sw, "FEM[AssembleK]");
-
-            if (profile) sw.Restart();
-            Mdl.KG = kG.Clone();
-            if (profile) Accum(sw, "FEM[CloneK]");
-
-            // CoordinateStorage<double> ccs_kG = CreateGlobalStiffMX();
 
             // load vector
             if (profile) sw.Restart();
@@ -68,78 +65,41 @@ namespace ShapeGrammar3D.Classes.Toolbox
                 s.InitializeReact(lV.ColumnCount);
             }
 
-
-            // overwrite boundary condition & load
+            // boundary conditions: a constrained DOF gets a unit row/column in K and a
+            // zero load; the load that sat on it is kept as part of the reaction
             if (profile) sw.Restart();
+            var constrained = new bool[dispLen];
             foreach (Node n in Mdl.Nodes.Where(n => n.Sup != null))
             {
-                // i: i-th degree of freedom in a node
                 for (int i = 0; i < N_DOF; i++)
                 {
                     if (n.Sup.Conditions[i] == false)
-                    {
                         continue;
-                    }
 
                     int ind = N_DOF * n.Id.Value + i;
+                    constrained[ind] = true;
 
-                    // load vector (matrix)
-                    // j: load case
                     for (int j = 0; j < lV.ColumnCount; j++)
                     {
-
                         n.Sup.React[j][i] = -1 * lV[ind, j];
-
                         lV[ind, j] = 0;
-                    }
-
-                    // global stiffness matrix
-                    for (int j = 0; j < N_DOF * Mdl.Nodes.Count; j++)
-                    {
-
-                        //int id  = GedIndex(ccs_kG, ind, j);
-                        //int id2 = GedIndex(ccs_kG, j, ind);
-
-                        if (ind == j)
-                        {
-                            kG[ind, j] = 1;
-                            // ccs_kG.Values[id] = 1;
-
-                        }
-                        else
-                        {
-                            kG[ind, j] = 0;
-                            kG[j, ind] = 0;
-                            //ccs_kG.Values[id] = 0;
-                            //ccs_kG.Values[id2] = 0;
-                        }
                     }
                 }
             }
+            CompressedColumnStorage<double> kGs = ApplyBoundaryConditions(kG, constrained);
             if (profile) Accum(sw, "FEM[ApplyBC]");
-
-            // Solve system
-            if (profile) sw.Restart();
-            CompressedColumnStorage<double> kGs = SparseMatrix.OfMatrix(kG);
-            // CompressedColumnStorage<double> kGs = SparseMatrix.OfIndexed(ccs_kG);
-            CompressedColumnStorage<double> lVs = SparseMatrix.OfMatrix(lV);
-            if (profile) Accum(sw, "FEM[SparsifyKL]");
 
             var order = ColumnOrdering.MinimumDegreeAtPlusA;
 
-            // Factor the system matrix ONCE — kGs is identical for every load case, so
-            // re-running SparseLU.Create per load case (the previous behaviour) was pure
-            // duplicate work.  We now solve with the same LU for each RHS column.
+            // Factor once, solve for every load case.
             if (profile) sw.Restart();
             SparseLU lu = SparseLU.Create(kGs, order, Common.PRES);
             if (profile) Accum(sw, "FEM[LuFactor]");
 
-            int dispLen = N_DOF * Mdl.Nodes.Count;
-
             if (profile) sw.Restart();
-            for (int i = 0; i < lVs.ColumnCount; i++)
+            for (int i = 0; i < lV.ColumnCount; i++)
             {
-                double[] b = lVs.Column(i);
+                double[] b = lV.Column(i);
                 double[] disp = Vector.Create(dispLen, 0.0);
 
                 lu.Solve(b, disp);
@@ -155,32 +115,22 @@ namespace ShapeGrammar3D.Classes.Toolbox
             }
             if (profile) Accum(sw, "FEM[LuSolve]");
 
-            // reaction forces
-            // i: load case
+            // reaction forces: K (without BC) · d at the support DOFs
             if (profile) sw.Restart();
-            for (int i = 0; i < lVs.ColumnCount; i++)
+            var fm = new double[dispLen];
+            for (int i = 0; i < lV.ColumnCount; i++)
             {
-                var Disp = new DenseMatrix(Mdl.Nodes.Count * N_DOF, 1, Mdl.Disps[i]);
-                var FM = Mdl.KG.Multiply(Disp);
+                kG.Multiply(Mdl.Disps[i], fm);
                 foreach (TB_Support s in Mdl.Sups)
                 {
                     int sid = s.Node.Id.Value * N_DOF;
-                    double[] fs = new double[N_DOF];
-                    Array.Copy(FM.Column(0), sid, fs, 0, N_DOF);
-
-                    // s.React.Add(fs);
-
-                    // j: degree of freedom
                     for (int j = 0; j < N_DOF; j++)
                     {
-                        s.React[i][j] += fs[j];
+                        s.React[i][j] += fm[sid + j];
                     }
-
                 }
             }
             if (profile) Accum(sw, "FEM[Reactions]");
-
-            return;
         }
 
         private static void Accum(Stopwatch sw, string key)
@@ -189,81 +139,73 @@ namespace ShapeGrammar3D.Classes.Toolbox
             var dict = ProfileMsAccumulator;
             if (dict == null) return;
             double ms = sw.Elapsed.TotalMilliseconds;
-            if (dict.TryGetValue(key, out double existing))
-                dict[key] = existing + ms;
-            else
-                dict[key] = ms;
+            lock (dict)
+            {
+                if (dict.TryGetValue(key, out double existing))
+                    dict[key] = existing + ms;
+                else
+                    dict[key] = ms;
+            }
         }
 
-        //private static int GedIndex(CoordinateStorage<double> cs, int row, int col)
-        //{
-        //    int ret_id = new int();
-        //    IEnumerable<int> colids = cs.ColumnIndices
-        //                            .Select((v, i) => new { Val = v, Index = i })
-        //                            .Where(ano => ano.Val == col)
-        //                            .Select(ano => ano.Index);
-
-        //    foreach (int id in colids)
-        //    {
-        //        if (id == row)
-        //        {
-        //            ret_id = id;
-        //        }
-        //    }
-
-        //    return ret_id;
-        //}
-
-        public DenseMatrix CreateGlobalStiffMX()
+        /// <summary>Assembles the global stiffness matrix (no boundary conditions) in sparse form.</summary>
+        public CompressedColumnStorage<double> CreateGlobalStiffMX()
         {
             int lenMX = Mdl.Nodes.Count * N_DOF;
-            DenseMatrix kG = new DenseMatrix(lenMX, lenMX);
+            int blk = 2 * N_DOF;
+            var coo = new CoordinateStorage<double>(lenMX, lenMX, Math.Max(1, Mdl.Elem1Ds.Count * blk * blk));
+            var dof = new int[blk];
 
             foreach (TB_Element_1D e in Mdl.Elem1Ds)
             {
                 int snid = N_DOF * e.Nodes[0].Id.Value;
                 int enid = N_DOF * e.Nodes[1].Id.Value;
-
                 for (int i = 0; i < N_DOF; i++)
                 {
-                    for (int j = 0; j < N_DOF; j++)
+                    dof[i] = snid + i;
+                    dof[N_DOF + i] = enid + i;
+                }
+
+                for (int i = 0; i < blk; i++)
+                    for (int j = 0; j < blk; j++)
                     {
-                        kG[snid + i, snid + j] += e.EKG[i, j];
-                        kG[snid + i, enid + j] += e.EKG[i, N_DOF + j];
-                        kG[enid + i, snid + j] += e.EKG[N_DOF + i, j];
-                        kG[enid + i, enid + j] += e.EKG[N_DOF + i, N_DOF + j];
+                        double v = e.EKG[i, j];
+                        if (v != 0.0) coo.At(dof[i], dof[j], v);
                     }
+            }
+
+            return SparseMatrix.OfIndexed(coo);
+        }
+
+        /// <summary>
+        /// Copy of <paramref name="k"/> with every constrained row and column zeroed and a
+        /// unit diagonal on the constrained DOFs.
+        /// </summary>
+        private static CompressedColumnStorage<double> ApplyBoundaryConditions(
+            CompressedColumnStorage<double> k, bool[] constrained)
+        {
+            int n = k.RowCount;
+            var coo = new CoordinateStorage<double>(n, n, k.NonZerosCount + n);
+            int[] colPtr = k.ColumnPointers;
+            int[] rowIdx = k.RowIndices;
+            double[] vals = k.Values;
+
+            for (int col = 0; col < n; col++)
+            {
+                if (constrained[col])
+                {
+                    coo.At(col, col, 1.0);
+                    continue;
+                }
+                for (int p = colPtr[col]; p < colPtr[col + 1]; p++)
+                {
+                    int row = rowIdx[p];
+                    if (!constrained[row]) coo.At(row, col, vals[p]);
                 }
             }
 
-            return kG;
+            return SparseMatrix.OfIndexed(coo);
         }
-
-        //private CoordinateStorage<double> CreateGlobalStiffMX()
-        //{
-        //    int dim = Mdl.Nodes.Count*N_DOF;
-        //    CoordinateStorage<double> ccs_kG =
-        //        new CoordinateStorage<double>(dim, dim, dim * dim);
-
-        //    foreach (Element_1D e in Mdl.Elem1Ds)
-        //    {
-        //        int snid = N_DOF * e.Nodes[0].Id.Value;
-        //        int enid = N_DOF * e.Nodes[1].Id.Value;
-
-        //        for (int i = 0; i < N_DOF; i++)
-        //        {
-        //            for (int j = 0; j < N_DOF; j++)
-        //            {
-        //                ccs_kG.At(snid + i, snid + j, e.EKG[i, j]);
-        //                ccs_kG.At(snid + i, enid + j, e.EKG[i, N_DOF + j]);
-        //                ccs_kG.At(enid + i, snid + j, e.EKG[N_DOF + i, j]);
-        //                ccs_kG.At(enid + i, enid + j, e.EKG[N_DOF + i, N_DOF + j]);
-        //            }
-        //        }
-        //    }
-
-        //    return ccs_kG;
-        //}
 
         private DenseMatrix CreateLoadMX()
         {

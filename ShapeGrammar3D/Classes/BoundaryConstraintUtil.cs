@@ -403,10 +403,13 @@ namespace ShapeGrammar3D.Classes
             var dict = ProfileMsAccumulator;
             if (dict == null) return;
             double ms = sw.Elapsed.TotalMilliseconds;
-            if (dict.TryGetValue(key, out double existing))
-                dict[key] = existing + ms;
-            else
-                dict[key] = ms;
+            lock (dict) // individuals may be evaluated in parallel
+            {
+                if (dict.TryGetValue(key, out double existing))
+                    dict[key] = existing + ms;
+                else
+                    dict[key] = ms;
+            }
         }
     }
 }

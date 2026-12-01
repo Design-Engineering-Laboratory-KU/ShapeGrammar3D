@@ -144,6 +144,9 @@ namespace ShapeGrammar3D.Components
             pManager.AddIntegerParameter("Seed", "Seed",
                 "Random seed used when Fixed Seed is true. Default: 42.",
                 GH_ParamAccess.item, 42);                                                                                          // 35
+            pManager.AddBooleanParameter("Parallel", "Par",
+                "Evaluate the individuals of each generation on all CPU cores. Results are the same either way. Default: true.",
+                GH_ParamAccess.item, true);                                                                                        // 36
 
             pManager[11].Optional = true;
             pManager[12].Optional = true;
@@ -191,6 +194,7 @@ namespace ShapeGrammar3D.Components
             int clusterElite = settings.ClusterElite;
             int csOptIterations = settings.CSOptIterations;
             int seed = settings.Seed;
+            bool parallel = settings.Parallel;
             double shrinkWrapDetail = settings.ShapeShrinkWrapDetailRatio;
 
             DA.GetData(0, ref populationSize);
@@ -240,6 +244,7 @@ namespace ShapeGrammar3D.Components
             DA.GetData(33, ref clusterElite);
             DA.GetData(34, ref csOptIterations);
             DA.GetData(35, ref seed);
+            DA.GetData(36, ref parallel);
 
             settings.PopulationSize = populationSize;
             settings.Generations = generations;
@@ -254,6 +259,7 @@ namespace ShapeGrammar3D.Components
             settings.ReclusterInterval = reclusterInterval;
             settings.FixedSeed = fixedSeed;
             settings.Seed = seed;
+            settings.Parallel = parallel;
             settings.ShapeShrinkWrapDetailRatio = shrinkWrapDetail;
             settings.DanglingWeight = danglingWeight;
             settings.AngleWeight = angleWeight;

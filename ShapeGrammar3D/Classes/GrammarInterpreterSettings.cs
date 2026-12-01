@@ -63,6 +63,14 @@ namespace ShapeGrammar3D.Classes
         public int ClusterElite { get; set; } = 0;
         public int CSOptIterations { get; set; } = 40;
 
+        /// <summary>
+        /// Evaluate the individuals of a generation on several threads. The results do
+        /// not depend on this switch; turn it off to debug or to leave the CPU free.
+        /// </summary>
+        public bool Parallel { get; set; } = true;
+        /// <summary>Thread limit when <see cref="Parallel"/> is on. 0 = one per logical processor.</summary>
+        public int MaxDegreeOfParallelism { get; set; } = 0;
+
         public GrammarInterpreterSettings Sanitize()
         {
             PopulationSize = Math.Max(1, PopulationSize);
@@ -101,6 +109,7 @@ namespace ShapeGrammar3D.Classes
             CroSecOpt = Math.Clamp(CroSecOpt, 0, 6);
             ClusterElite = Math.Max(0, ClusterElite);
             CSOptIterations = Math.Clamp(CSOptIterations, 1, 500);
+            MaxDegreeOfParallelism = Math.Max(0, MaxDegreeOfParallelism);
 
             if (GravityDir.Length > 1e-12) GravityDir.Unitize();
             else GravityDir = new Vector3d(0, -1, 0);

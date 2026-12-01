@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Rhino.Geometry;
 using ShapeGrammar3D.Classes.Elements;
 using ShapeGrammar3D.Classes.Rules;
@@ -120,376 +121,466 @@ namespace ShapeGrammar3D.Classes
             if (population == null || population.Count == 0)
                 throw new InvalidOperationException("Population not initialized");
 
-            var topoMetrics = (settings.TopologyMetrics ?? new List<int>()).ToList();
-            var shapeMetrics = (settings.ShapeMetrics ?? new List<int>()).ToList();
-            int numObjectives = Math.Clamp(settings.NumObjectives, 1, 3);
-            int croSecOpt = settings.CroSecOpt;
-            int csOptIters = Math.Max(1, settings.CSOptIterations);
-            double shrinkRatio = settings.ShapeShrinkWrapDetailRatio;
-            bool fastShapeMetrics = !collectOutputs;
-            int utilObjType = settings.UtilObjType;
-            int singleObjType = settings.SingleObjType;
+            var ctx = new EvalContext(settings, feas, collectOutputs, deepCopyOutputs);
+            int n = population.Count;
+            var results = new IndividualResult[n];
 
-            bool useSelfWeight = settings.SelfWeight;
-            Vector3d gravityDir = settings.GravityDir;
-            if (gravityDir.Length < 1e-9) gravityDir = new Vector3d(0, 0, -1);
+            // Individual 0 runs alone first: it reports the rule messages and the detailed
+            // diagnostics, and it builds the lazily cached data shared by all individuals
+            // (boundary inside-test context, Rhino's Brep/mesh search trees) before any
+            // other thread reads it.
+            results[0] = EvaluateIndividual(population[0], 0, iniShape, rules, ctx);
 
-            // ── Population-wide load/support diagnostics. Per-individual warnings hide
-            //    issues that affect "most but not all" individuals (the first individual
-            //    happens to be fine but the rest are broken). Aggregate here so we get
-            //    one summary line per failure mode.
-            int popTotalSnappedLoads = 0;
-            int popTotalOrphanLoads = 0;
-            int popTotalSnappedSups  = 0;
-            int popTotalOrphanSups   = 0;
-            int popWithZeroTbLoads = 0;
-            int popWithZeroTbSups = 0;
-            int popWithSgLoadDrop = 0;
-            int popWithMaxValueDisp = 0;     // rawDisp == MaxValue → all-zero displacement (no load reaches lV)
-            int popWithNonFiniteDisp = 0;    // rawDisp Inf/NaN → singular K
-            int popWithZeroConstrainedDOFs = 0;
-            int popWithZeroLoadMagnitude = 0;
-            int popTotalLoadsAtSupportNodes = 0;     // # of TB_Load_Point landing on a supported node (across whole population)
-            int popTotalLoadsAllDofsConstrained = 0; // # of TB_Load_Point fully zeroed by BC (all DOFs they target are constrained)
-            double popSumFreeDofLoadMag = 0.0;       // Σ|F_k|/|M_k| that actually survive BC (RHS that reaches solver)
-            string firstIndDiag = null;      // capture one detailed diagnostic for the first individual
-
-            for (int i = 0; i < population.Count; i++)
+            bool parallel = settings.Parallel && n > 2 && Environment.ProcessorCount > 1;
+            if (parallel)
             {
-                var individual = population[i];
-                SG_Shape shape = null;
-                TB_Model tbModel = null;
-                TB_Model finalModel = null;
-                try
+                var options = new ParallelOptions
                 {
-                    SG_Genotype gt = CreateGenotypeFromIndividual(individual);
-                    shape = iniShape.DeepCopy();
-
-                    for (int j = 0; j < rules.Count; j++)
-                    {
-                        string msg = rules[j].RuleOperation(ref shape, ref gt);
-                        if (i == 0 && msg != null && (msg.Contains("wrong marker")
-                                                      || msg.Contains("0 struts")))
-                            outcome.Warnings.Add(msg);
-                    }
-
-                    shape.RegisterElemsToNodes();
-                    EnforceBoundaryConstraints(shape, rules);
-                    RepairSupportsAndLoads(shape, rules);
-
-                    if (useSelfWeight)
-                        ApplySelfWeightLoads(shape, gravityDir);
-
-                    var feasResult = FeasibilityMetrics.Compute(shape, feas);
-
-                    tbModel = new TB_Model(shape);
-
-                    // ── Rescue orphan loads: TB_Model.CheckLoads uses a tight fuzzyTol
-                    // (≈ diag·1e-5) and silently leaves point loads with null Node when
-                    // it can't match them. SolveLS then drops those loads, the system
-                    // has no RHS, displacement = 0, and Fitness collapses to MaxValue
-                    // for every individual. Brute-force nearest-node snap rescues them.
-                    var (snappedLoads, orphanLoads) = SnapOrphanLoads(tbModel);
-                    popTotalSnappedLoads += snappedLoads;
-                    popTotalOrphanLoads  += orphanLoads;
-
-                    var (snappedSups, orphanSups) = SnapOrphanSupports(tbModel);
-                    popTotalSnappedSups += snappedSups;
-                    popTotalOrphanSups  += orphanSups;
-
-                    int sgPointLoadCount = shape.PointLoads?.Count ?? 0;
-                    int tbPointLoadCount = tbModel.Loads?.Count(l => l is TB_Load_Point && ((TB_Load_Point)l).Node != null) ?? 0;
-                    int tbSupportCount   = tbModel.Sups?.Count ?? 0;
-                    int tbAttachedSups   = tbModel.Sups?.Count(s => s != null && s.Node != null) ?? 0;
-                    int totalConstrainedDofs = 0;
-                    if (tbModel.Sups != null)
-                    {
-                        foreach (var s in tbModel.Sups)
-                        {
-                            if (s?.Node == null || s.Conditions == null) continue;
-                            for (int k = 0; k < s.Conditions.Count; k++)
-                                if (s.Conditions[k]) totalConstrainedDofs++;
-                        }
-                    }
-                    double totalLoadMagnitude = 0.0;
-                    double loadMagOnFreeDofs = 0.0;       // Σ of load components that land on FREE DOFs (those that survive the BC zero-out)
-                    int loadsAtSupportNodes = 0;          // # of TB_Load_Point whose host node is also a TB_Support node
-                    int loadsAllDofsConstrained = 0;      // # of TB_Load_Point where every DOF the load uses is constrained → fully zeroed by BC
-                    var supportedNodeIds = new HashSet<int>();
-                    if (tbModel.Sups != null)
-                    {
-                        foreach (var s in tbModel.Sups)
-                            if (s?.Node?.Id != null) supportedNodeIds.Add(s.Node.Id.Value);
-                    }
-                    if (tbModel.Loads != null)
-                    {
-                        foreach (var l in tbModel.Loads)
-                        {
-                            if (!(l is TB_Load_Point lp) || lp.Node == null || lp.Loads == null || lp.Loads.Count < 6) continue;
-
-                            double fx = lp.Loads[0], fy = lp.Loads[1], fz = lp.Loads[2];
-                            double mx = lp.Loads[3], my = lp.Loads[4], mz = lp.Loads[5];
-                            totalLoadMagnitude += Math.Sqrt(fx * fx + fy * fy + fz * fz);
-                            totalLoadMagnitude += Math.Sqrt(mx * mx + my * my + mz * mz);
-
-                            bool atSupport = lp.Node.Id != null && supportedNodeIds.Contains(lp.Node.Id.Value);
-                            if (atSupport) loadsAtSupportNodes++;
-
-                            // Figure out which of the load's 6 DOFs survive BC at this node.
-                            // n.Sup is set in CheckSupports; default to "all free" if not.
-                            bool[] freeMask = new bool[] { true, true, true, true, true, true };
-                            if (lp.Node.Sup?.Conditions != null && lp.Node.Sup.Conditions.Count == 6)
-                                for (int k = 0; k < 6; k++)
-                                    freeMask[k] = !lp.Node.Sup.Conditions[k];
-
-                            double[] comps = new double[] { fx, fy, fz, mx, my, mz };
-                            bool anyFreeNonZero = false;
-                            for (int k = 0; k < 6; k++)
-                            {
-                                if (freeMask[k])
-                                {
-                                    loadMagOnFreeDofs += Math.Abs(comps[k]);
-                                    if (Math.Abs(comps[k]) > 1e-12) anyFreeNonZero = true;
-                                }
-                            }
-                            if (atSupport && !anyFreeNonZero) loadsAllDofsConstrained++;
-                        }
-                    }
-
-                    if (tbPointLoadCount == 0) popWithZeroTbLoads++;
-                    if (tbSupportCount == 0) popWithZeroTbSups++;
-                    if (sgPointLoadCount > 0 && tbPointLoadCount == 0) popWithSgLoadDrop++;
-                    if (totalConstrainedDofs == 0) popWithZeroConstrainedDOFs++;
-                    if (totalLoadMagnitude < 1e-12) popWithZeroLoadMagnitude++;
-                    popTotalLoadsAtSupportNodes += loadsAtSupportNodes;
-                    popTotalLoadsAllDofsConstrained += loadsAllDofsConstrained;
-                    popSumFreeDofLoadMag += loadMagOnFreeDofs;
-
-                    if (i == 0)
-                    {
-                        // Pick one element to sample E and Area (the very first one with a usable section).
-                        double sampleE = 0.0, sampleA = 0.0, sampleWy = 0.0;
-                        string sampleSecName = "?";
-                        if (tbModel.Elem1Ds != null)
-                        {
-                            foreach (var el in tbModel.Elem1Ds)
-                            {
-                                if (el?.Sec?.Mat == null) continue;
-                                sampleE = el.Sec.Mat.E;
-                                sampleA = el.Sec.Area;
-                                sampleWy = el.Sec.Wy;
-                                sampleSecName = el.Sec.Tag ?? "?";
-                                break;
-                            }
-                        }
-                        firstIndDiag = string.Format(
-                            "First individual diagnostics: nodes={0}, elems={1}, sg_sups={2}, tb_sups_attached={3}/{4}, constrained_DOFs={5}, sg_loads={6}, tb_loads_attached={7}/{8}, ΣLoadMag={9:G4}, loads_at_support_nodes={10}/{11}, loads_fully_zeroed_by_BC={12}, ΣLoadMag_after_BC={13:G4}, sample sec='{14}' (E={15:G4}, A={16:G4}, Wy={17:G4}).",
-                            tbModel.Nodes?.Count ?? 0,
-                            tbModel.Elem1Ds?.Count ?? 0,
-                            shape.Supports?.Count ?? 0,
-                            tbAttachedSups, tbSupportCount,
-                            totalConstrainedDofs,
-                            sgPointLoadCount,
-                            tbPointLoadCount, tbModel.Loads?.Count(l => l is TB_Load_Point) ?? 0,
-                            totalLoadMagnitude,
-                            loadsAtSupportNodes, tbPointLoadCount,
-                            loadsAllDofsConstrained,
-                            loadMagOnFreeDofs,
-                            sampleSecName, sampleE, sampleA, sampleWy);
-                    }
-
-                    var slv = new SolveLS(ref tbModel);
-                    finalModel = slv.Mdl;
-
-                    if (croSecOpt == 1)
-                        finalModel = OptimizeCrossSections_Rect(finalModel, csOptIters);
-                    else if (croSecOpt == 2)
-                        finalModel = OptimizeCrossSections_SHS(finalModel, csOptIters);
-                    else if (croSecOpt > 0)
-                    {
-                        outcome.Warnings.Add(string.Format(
-                            "CroSecOpt mode {0} not supported by StructuralEvaluator; falling back to Rect FSD.",
-                            croSecOpt));
-                        finalModel = OptimizeCrossSections_Rect(finalModel, csOptIters);
-                    }
-
-                    double rawDisp = CalculateMaxNodalDisplacement(finalModel);
-                    bool dispIsAllZero = rawDisp >= double.MaxValue * 0.5;            // CalculateMax... returns MaxValue when every disp is 0
-                    bool dispIsNonFinite = double.IsInfinity(rawDisp) || double.IsNaN(rawDisp);
-                    if (dispIsAllZero) popWithMaxValueDisp++;
-                    else if (dispIsNonFinite) popWithNonFiniteDisp++;
-
-                    if (i == 0 && firstIndDiag != null)
-                        firstIndDiag += string.Format(" rawDisp={0:G6} (MaxValueSentinel={1}, Inf/NaN={2}).",
-                            rawDisp, dispIsAllZero, dispIsNonFinite);
-
-                    double spanL = ComputeSpanL(finalModel);
-                    double slsLimit = spanL / 300.0;
-                    double dispRatio = (slsLimit > 1e-12) ? rawDisp / slsLimit : double.MaxValue;
-
-                    double avgUtil = ComputeAverageUtilization(finalModel);
-                    const double TARGET_UTIL = 0.90;
-                    double utilDev = Math.Abs(avgUtil - TARGET_UTIL);
-                    if (avgUtil > 1.0)
-                        utilDev = (avgUtil - TARGET_UTIL) * 2.0;
-                    double maxUtil = ComputeMaxUtilization(finalModel);
-
-                    double rawFeas = (feasResult.VDang + feasResult.VAng + feasResult.VLen + feasResult.VBoundary) / 4.0;
-                    rawFeas = Math.Clamp(rawFeas, 0.0, 1.0);
-
-                    double utilObj = utilObjType == 1 ? maxUtil : utilDev;
-
-                    var topoVals = topoMetrics.Select(mt => TopologyMetrics.Compute(shape, mt)).ToList();
-                    var shpeVals = shapeMetrics
-                        .Select(mt => ShapeMetrics.Compute(shape, mt, shrinkRatio, fastShapeMetrics))
-                        .ToList();
-
-                    if (numObjectives > 1)
-                    {
-                        double dispObj = Math.Log(1.0 + Math.Max(0.0, dispRatio));
-                        individual.Fitness = dispRatio;
-                        individual.ObjectiveValues = new List<double> { dispObj, utilObj };
-                        if (numObjectives >= 3)
-                            individual.ObjectiveValues.Add(rawFeas);
-                    }
-                    else
-                    {
-                        double singleFitness;
-                        switch (singleObjType)
-                        {
-                            case 1: singleFitness = feasResult.TotalViolation; break;
-                            case 2: singleFitness = utilDev; break;
-                            case 3: singleFitness = maxUtil; break;
-                            default:
-                                singleFitness = (rawDisp >= double.MaxValue || rawDisp <= double.MinValue)
-                                    ? rawDisp : rawDisp * (1.0 + feasResult.TotalViolation);
-                                break;
-                        }
-                        individual.Fitness = singleFitness;
-                        individual.ObjectiveValues = new List<double> { dispRatio, utilObj, rawFeas };
-                    }
-
-                    individual.TopoValues = topoVals;
-                    individual.ShpeValues = shpeVals;
-                    individual.Feas = feasResult.TotalViolation;
-                    individual.VDang = feasResult.VDang;
-                    individual.VAng = feasResult.VAng;
-                    individual.VLen = feasResult.VLen;
-
-                    if (finalModel != null && shape.Elems != null && shape.Elems.Count == finalModel.Elem1Ds.Count)
-                        SyncShapeSectionsFromModel(shape, finalModel);
-
-                    outcome.EvaluatedPopulation.Add(individual);
-                    if (collectOutputs)
-                    {
-                        outcome.Shapes.Add(deepCopyOutputs ? shape.DeepCopy() : shape);
-                        outcome.Models.Add(deepCopyOutputs ? finalModel?.DeepCopy() : finalModel);
-                    }
-                }
-                catch (Exception ex)
+                    MaxDegreeOfParallelism = settings.MaxDegreeOfParallelism > 0
+                        ? settings.MaxDegreeOfParallelism
+                        : Environment.ProcessorCount
+                };
+                Parallel.For(1, n, options,
+                    i => results[i] = EvaluateIndividual(population[i], i, iniShape, rules, ctx));
+            }
+            else
+            {
+                for (int i = 1; i < n; i++)
                 {
-                    individual.Fitness = double.MaxValue;
-                    individual.TopoValues = topoMetrics.Select(_ => 0.0).ToList();
-                    individual.ShpeValues = shapeMetrics.Select(_ => 0.0).ToList();
-                    individual.Feas = 0;
-                    individual.VDang = 0;
-
-                    if (numObjectives > 1)
+                    results[i] = EvaluateIndividual(population[i], i, iniShape, rules, ctx);
+                    if (!collectOutputs && i % 5 == 4)
                     {
-                        individual.ObjectiveValues = new List<double> { double.MaxValue, double.MaxValue };
-                        if (numObjectives >= 3) individual.ObjectiveValues.Add(double.MaxValue);
-                    }
-                    outcome.EvaluatedPopulation.Add(individual);
-                    if (collectOutputs)
-                    {
-                        outcome.Shapes.Add(null);
-                        outcome.Models.Add(null);
-                    }
-                    outcome.Warnings.Add(string.Format(
-                        "Individual {0} evaluation failed: {1}", i, ex.Message));
-                }
-                finally
-                {
-                    if (!collectOutputs)
-                    {
-                        shape?.ReleaseRhinoGeometry();
-                        if (i % 5 == 4)
-                        {
-                            GC.Collect();
-                            GC.WaitForPendingFinalizers();
-                        }
+                        GC.Collect();
+                        GC.WaitForPendingFinalizers();
                     }
                 }
             }
 
-            // ── Population-wide diagnostics. Surface only when a failure mode hits
-            //    a noticeable fraction of the population, so a single weird individual
-            //    doesn't spam the component.
-            int popN = population.Count;
+            // Collect in population order, so outputs and messages do not depend on
+            // which thread finished first.
+            var totals = new Diagnostics();
+            for (int i = 0; i < n; i++)
+            {
+                var r = results[i];
+                outcome.EvaluatedPopulation.Add(population[i]);
+                if (collectOutputs)
+                {
+                    outcome.Shapes.Add(r.Shape);
+                    outcome.Models.Add(r.Model);
+                }
+                outcome.Warnings.AddRange(r.Warnings);
+                totals.Add(r.Diag);
+            }
+
+            AddPopulationDiagnostics(outcome, totals, results[0].FirstDiagnostics, n);
+            return outcome;
+        }
+
+        /// <summary>Per-run values shared (read-only) by every individual.</summary>
+        private sealed class EvalContext
+        {
+            public readonly List<int> TopoMetrics;
+            public readonly List<int> ShapeMetrics;
+            public readonly int NumObjectives;
+            public readonly int CroSecOpt;
+            public readonly int CsOptIters;
+            public readonly double ShrinkRatio;
+            public readonly bool FastShapeMetrics;
+            public readonly int UtilObjType;
+            public readonly int SingleObjType;
+            public readonly bool UseSelfWeight;
+            public readonly Vector3d GravityDir;
+            public readonly FeasibilitySettings Feas;
+            public readonly bool CollectOutputs;
+            public readonly bool DeepCopyOutputs;
+
+            public EvalContext(GrammarInterpreterSettings settings, FeasibilitySettings feas, bool collectOutputs, bool deepCopyOutputs)
+            {
+                TopoMetrics = (settings.TopologyMetrics ?? new List<int>()).ToList();
+                ShapeMetrics = (settings.ShapeMetrics ?? new List<int>()).ToList();
+                NumObjectives = Math.Clamp(settings.NumObjectives, 1, 3);
+                CroSecOpt = settings.CroSecOpt;
+                CsOptIters = Math.Max(1, settings.CSOptIterations);
+                ShrinkRatio = settings.ShapeShrinkWrapDetailRatio;
+                FastShapeMetrics = !collectOutputs;
+                UtilObjType = settings.UtilObjType;
+                SingleObjType = settings.SingleObjType;
+                UseSelfWeight = settings.SelfWeight;
+                GravityDir = settings.GravityDir.Length < 1e-9 ? new Vector3d(0, 0, -1) : settings.GravityDir;
+                Feas = feas;
+                CollectOutputs = collectOutputs;
+                DeepCopyOutputs = deepCopyOutputs;
+            }
+        }
+
+        /// <summary>
+        /// Population-wide load/support counters. Per-individual warnings hide issues that
+        /// affect "most but not all" individuals, so they are summed and reported once.
+        /// </summary>
+        private struct Diagnostics
+        {
+            public int SnappedLoads, OrphanLoads, SnappedSups, OrphanSups;
+            public int WithZeroTbLoads, WithZeroTbSups, WithSgLoadDrop;
+            public int WithMaxValueDisp;          // rawDisp == MaxValue → all-zero displacement (no load reaches lV)
+            public int WithNonFiniteDisp;        // rawDisp Inf/NaN → singular K
+            public int WithZeroConstrainedDOFs, WithZeroLoadMagnitude;
+            public int LoadsAtSupportNodes;      // # of TB_Load_Point landing on a supported node
+            public int LoadsAllDofsConstrained;  // # of TB_Load_Point fully zeroed by BC
+            public double SumFreeDofLoadMag;     // Σ|F|/|M| that survives BC (RHS that reaches the solver)
+
+            public void Add(Diagnostics o)
+            {
+                SnappedLoads += o.SnappedLoads; OrphanLoads += o.OrphanLoads;
+                SnappedSups += o.SnappedSups; OrphanSups += o.OrphanSups;
+                WithZeroTbLoads += o.WithZeroTbLoads; WithZeroTbSups += o.WithZeroTbSups;
+                WithSgLoadDrop += o.WithSgLoadDrop; WithMaxValueDisp += o.WithMaxValueDisp;
+                WithNonFiniteDisp += o.WithNonFiniteDisp; WithZeroConstrainedDOFs += o.WithZeroConstrainedDOFs;
+                WithZeroLoadMagnitude += o.WithZeroLoadMagnitude; LoadsAtSupportNodes += o.LoadsAtSupportNodes;
+                LoadsAllDofsConstrained += o.LoadsAllDofsConstrained; SumFreeDofLoadMag += o.SumFreeDofLoadMag;
+            }
+        }
+
+        private sealed class IndividualResult
+        {
+            public SG_Shape Shape;
+            public TB_Model Model;
+            public readonly List<string> Warnings = new List<string>();
+            public Diagnostics Diag;
+            public string FirstDiagnostics;
+        }
+
+        /// <summary>
+        /// Applies the rules to one individual, runs the FE analysis (and optional
+        /// cross-section optimisation) and writes fitness, objectives and metrics back
+        /// to <paramref name="individual"/>. Touches no shared mutable state, so several
+        /// individuals can be evaluated at once.
+        /// </summary>
+        private static IndividualResult EvaluateIndividual(
+            GAIndividual individual, int i, SG_Shape iniShape, List<SG_Rule> rules, EvalContext c)
+        {
+            var res = new IndividualResult();
+            SG_Shape shape = null;
+            TB_Model tbModel = null;
+            TB_Model finalModel = null;
+            try
+            {
+                SG_Genotype gt = CreateGenotypeFromIndividual(individual);
+                shape = iniShape.DeepCopy();
+
+                for (int j = 0; j < rules.Count; j++)
+                {
+                    string msg = rules[j].RuleOperation(ref shape, ref gt);
+                    if (i == 0 && msg != null && (msg.Contains("wrong marker")
+                                                  || msg.Contains("0 struts")))
+                        res.Warnings.Add(msg);
+                }
+
+                shape.RegisterElemsToNodes();
+                EnforceBoundaryConstraints(shape, rules);
+                RepairSupportsAndLoads(shape, rules);
+
+                if (c.UseSelfWeight)
+                    ApplySelfWeightLoads(shape, c.GravityDir);
+
+                var feasResult = FeasibilityMetrics.Compute(shape, c.Feas);
+
+                tbModel = new TB_Model(shape);
+
+                // ── Rescue orphan loads: TB_Model.CheckLoads uses a tight fuzzyTol
+                // (≈ diag·1e-5) and silently leaves point loads with null Node when
+                // it can't match them. SolveLS then drops those loads, the system
+                // has no RHS, displacement = 0, and Fitness collapses to MaxValue
+                // for every individual. Brute-force nearest-node snap rescues them.
+                var (snappedLoads, orphanLoads) = SnapOrphanLoads(tbModel);
+                res.Diag.SnappedLoads += snappedLoads;
+                res.Diag.OrphanLoads += orphanLoads;
+
+                var (snappedSups, orphanSups) = SnapOrphanSupports(tbModel);
+                res.Diag.SnappedSups += snappedSups;
+                res.Diag.OrphanSups += orphanSups;
+
+                int sgPointLoadCount = shape.PointLoads?.Count ?? 0;
+                int tbPointLoadCount = tbModel.Loads?.Count(l => l is TB_Load_Point && ((TB_Load_Point)l).Node != null) ?? 0;
+                int tbSupportCount   = tbModel.Sups?.Count ?? 0;
+                int tbAttachedSups   = tbModel.Sups?.Count(s => s != null && s.Node != null) ?? 0;
+                int totalConstrainedDofs = 0;
+                if (tbModel.Sups != null)
+                {
+                    foreach (var s in tbModel.Sups)
+                    {
+                        if (s?.Node == null || s.Conditions == null) continue;
+                        for (int k = 0; k < s.Conditions.Count; k++)
+                            if (s.Conditions[k]) totalConstrainedDofs++;
+                    }
+                }
+                double totalLoadMagnitude = 0.0;
+                double loadMagOnFreeDofs = 0.0;       // Σ of load components that land on FREE DOFs (those that survive the BC zero-out)
+                int loadsAtSupportNodes = 0;          // # of TB_Load_Point whose host node is also a TB_Support node
+                int loadsAllDofsConstrained = 0;      // # of TB_Load_Point where every DOF the load uses is constrained → fully zeroed by BC
+                var supportedNodeIds = new HashSet<int>();
+                if (tbModel.Sups != null)
+                {
+                    foreach (var s in tbModel.Sups)
+                        if (s?.Node?.Id != null) supportedNodeIds.Add(s.Node.Id.Value);
+                }
+                if (tbModel.Loads != null)
+                {
+                    foreach (var l in tbModel.Loads)
+                    {
+                        if (!(l is TB_Load_Point lp) || lp.Node == null || lp.Loads == null || lp.Loads.Count < 6) continue;
+
+                        double fx = lp.Loads[0], fy = lp.Loads[1], fz = lp.Loads[2];
+                        double mx = lp.Loads[3], my = lp.Loads[4], mz = lp.Loads[5];
+                        totalLoadMagnitude += Math.Sqrt(fx * fx + fy * fy + fz * fz);
+                        totalLoadMagnitude += Math.Sqrt(mx * mx + my * my + mz * mz);
+
+                        bool atSupport = lp.Node.Id != null && supportedNodeIds.Contains(lp.Node.Id.Value);
+                        if (atSupport) loadsAtSupportNodes++;
+
+                        // Figure out which of the load's 6 DOFs survive BC at this node.
+                        // n.Sup is set in CheckSupports; default to "all free" if not.
+                        bool[] freeMask = new bool[] { true, true, true, true, true, true };
+                        if (lp.Node.Sup?.Conditions != null && lp.Node.Sup.Conditions.Count == 6)
+                            for (int k = 0; k < 6; k++)
+                                freeMask[k] = !lp.Node.Sup.Conditions[k];
+
+                        double[] comps = new double[] { fx, fy, fz, mx, my, mz };
+                        bool anyFreeNonZero = false;
+                        for (int k = 0; k < 6; k++)
+                        {
+                            if (freeMask[k])
+                            {
+                                loadMagOnFreeDofs += Math.Abs(comps[k]);
+                                if (Math.Abs(comps[k]) > 1e-12) anyFreeNonZero = true;
+                            }
+                        }
+                        if (atSupport && !anyFreeNonZero) loadsAllDofsConstrained++;
+                    }
+                }
+
+                if (tbPointLoadCount == 0) res.Diag.WithZeroTbLoads++;
+                if (tbSupportCount == 0) res.Diag.WithZeroTbSups++;
+                if (sgPointLoadCount > 0 && tbPointLoadCount == 0) res.Diag.WithSgLoadDrop++;
+                if (totalConstrainedDofs == 0) res.Diag.WithZeroConstrainedDOFs++;
+                if (totalLoadMagnitude < 1e-12) res.Diag.WithZeroLoadMagnitude++;
+                res.Diag.LoadsAtSupportNodes += loadsAtSupportNodes;
+                res.Diag.LoadsAllDofsConstrained += loadsAllDofsConstrained;
+                res.Diag.SumFreeDofLoadMag += loadMagOnFreeDofs;
+
+                if (i == 0)
+                {
+                    // Pick one element to sample E and Area (the very first one with a usable section).
+                    double sampleE = 0.0, sampleA = 0.0, sampleWy = 0.0;
+                    string sampleSecName = "?";
+                    if (tbModel.Elem1Ds != null)
+                    {
+                        foreach (var el in tbModel.Elem1Ds)
+                        {
+                            if (el?.Sec?.Mat == null) continue;
+                            sampleE = el.Sec.Mat.E;
+                            sampleA = el.Sec.Area;
+                            sampleWy = el.Sec.Wy;
+                            sampleSecName = el.Sec.Tag ?? "?";
+                            break;
+                        }
+                    }
+                    res.FirstDiagnostics = string.Format(
+                        "First individual diagnostics: nodes={0}, elems={1}, sg_sups={2}, tb_sups_attached={3}/{4}, constrained_DOFs={5}, sg_loads={6}, tb_loads_attached={7}/{8}, ΣLoadMag={9:G4}, loads_at_support_nodes={10}/{11}, loads_fully_zeroed_by_BC={12}, ΣLoadMag_after_BC={13:G4}, sample sec='{14}' (E={15:G4}, A={16:G4}, Wy={17:G4}).",
+                        tbModel.Nodes?.Count ?? 0,
+                        tbModel.Elem1Ds?.Count ?? 0,
+                        shape.Supports?.Count ?? 0,
+                        tbAttachedSups, tbSupportCount,
+                        totalConstrainedDofs,
+                        sgPointLoadCount,
+                        tbPointLoadCount, tbModel.Loads?.Count(l => l is TB_Load_Point) ?? 0,
+                        totalLoadMagnitude,
+                        loadsAtSupportNodes, tbPointLoadCount,
+                        loadsAllDofsConstrained,
+                        loadMagOnFreeDofs,
+                        sampleSecName, sampleE, sampleA, sampleWy);
+                }
+
+                var slv = new SolveLS(ref tbModel);
+                finalModel = slv.Mdl;
+
+                if (c.CroSecOpt == 1)
+                    finalModel = OptimizeCrossSections_Rect(finalModel, c.CsOptIters);
+                else if (c.CroSecOpt == 2)
+                    finalModel = OptimizeCrossSections_SHS(finalModel, c.CsOptIters);
+                else if (c.CroSecOpt > 0)
+                {
+                    res.Warnings.Add(string.Format(
+                        "CroSecOpt mode {0} not supported by StructuralEvaluator; falling back to Rect FSD.",
+                        c.CroSecOpt));
+                    finalModel = OptimizeCrossSections_Rect(finalModel, c.CsOptIters);
+                }
+
+                double rawDisp = CalculateMaxNodalDisplacement(finalModel);
+                bool dispIsAllZero = rawDisp >= double.MaxValue * 0.5;            // CalculateMax... returns MaxValue when every disp is 0
+                bool dispIsNonFinite = double.IsInfinity(rawDisp) || double.IsNaN(rawDisp);
+                if (dispIsAllZero) res.Diag.WithMaxValueDisp++;
+                else if (dispIsNonFinite) res.Diag.WithNonFiniteDisp++;
+
+                if (i == 0 && res.FirstDiagnostics != null)
+                    res.FirstDiagnostics += string.Format(" rawDisp={0:G6} (MaxValueSentinel={1}, Inf/NaN={2}).",
+                        rawDisp, dispIsAllZero, dispIsNonFinite);
+
+                double spanL = ComputeSpanL(finalModel);
+                double slsLimit = spanL / 300.0;
+                double dispRatio = (slsLimit > 1e-12) ? rawDisp / slsLimit : double.MaxValue;
+
+                double avgUtil = ComputeAverageUtilization(finalModel);
+                const double TARGET_UTIL = 0.90;
+                double utilDev = Math.Abs(avgUtil - TARGET_UTIL);
+                if (avgUtil > 1.0)
+                    utilDev = (avgUtil - TARGET_UTIL) * 2.0;
+                double maxUtil = ComputeMaxUtilization(finalModel);
+
+                double rawFeas = (feasResult.VDang + feasResult.VAng + feasResult.VLen + feasResult.VBoundary) / 4.0;
+                rawFeas = Math.Clamp(rawFeas, 0.0, 1.0);
+
+                double utilObj = c.UtilObjType == 1 ? maxUtil : utilDev;
+
+                var topoVals = c.TopoMetrics.Select(mt => TopologyMetrics.Compute(shape, mt)).ToList();
+                var shpeVals = c.ShapeMetrics
+                    .Select(mt => ShapeMetrics.Compute(shape, mt, c.ShrinkRatio, c.FastShapeMetrics))
+                    .ToList();
+
+                if (c.NumObjectives > 1)
+                {
+                    double dispObj = Math.Log(1.0 + Math.Max(0.0, dispRatio));
+                    individual.Fitness = dispRatio;
+                    individual.ObjectiveValues = new List<double> { dispObj, utilObj };
+                    if (c.NumObjectives >= 3)
+                        individual.ObjectiveValues.Add(rawFeas);
+                }
+                else
+                {
+                    double singleFitness;
+                    switch (c.SingleObjType)
+                    {
+                        case 1: singleFitness = feasResult.TotalViolation; break;
+                        case 2: singleFitness = utilDev; break;
+                        case 3: singleFitness = maxUtil; break;
+                        default:
+                            singleFitness = (rawDisp >= double.MaxValue || rawDisp <= double.MinValue)
+                                ? rawDisp : rawDisp * (1.0 + feasResult.TotalViolation);
+                            break;
+                    }
+                    individual.Fitness = singleFitness;
+                    individual.ObjectiveValues = new List<double> { dispRatio, utilObj, rawFeas };
+                }
+
+                individual.TopoValues = topoVals;
+                individual.ShpeValues = shpeVals;
+                individual.Feas = feasResult.TotalViolation;
+                individual.VDang = feasResult.VDang;
+                individual.VAng = feasResult.VAng;
+                individual.VLen = feasResult.VLen;
+
+                if (finalModel != null && shape.Elems != null && shape.Elems.Count == finalModel.Elem1Ds.Count)
+                    SyncShapeSectionsFromModel(shape, finalModel);
+
+                if (c.CollectOutputs)
+                {
+                    res.Shape = c.DeepCopyOutputs ? shape.DeepCopy() : shape;
+                    res.Model = c.DeepCopyOutputs ? finalModel?.DeepCopy() : finalModel;
+                }
+            }
+            catch (Exception ex)
+            {
+                individual.Fitness = double.MaxValue;
+                individual.TopoValues = c.TopoMetrics.Select(_ => 0.0).ToList();
+                individual.ShpeValues = c.ShapeMetrics.Select(_ => 0.0).ToList();
+                individual.Feas = 0;
+                individual.VDang = 0;
+
+                if (c.NumObjectives > 1)
+                {
+                    individual.ObjectiveValues = new List<double> { double.MaxValue, double.MaxValue };
+                    if (c.NumObjectives >= 3) individual.ObjectiveValues.Add(double.MaxValue);
+                }
+                res.Shape = null;
+                res.Model = null;
+                res.Warnings.Add(string.Format(
+                    "Individual {0} evaluation failed: {1}", i, ex.Message));
+            }
+            finally
+            {
+                if (!c.CollectOutputs)
+                    shape?.ReleaseRhinoGeometry();
+            }
+            return res;
+        }
+
+        /// <summary>
+        /// Population-wide diagnostics. Surfaced only when a failure mode actually occurs,
+        /// so a single odd individual doesn't spam the component.
+        /// </summary>
+        private static void AddPopulationDiagnostics(EvaluationOutcome outcome, Diagnostics d, string firstIndDiag, int popN)
+        {
             // Diagnostic dump for the first individual - always emitted as a Remark
             // (info) so the user can read it without the component lighting up orange
             // when nothing is actually wrong.
             if (firstIndDiag != null)
                 outcome.Remarks.Add(firstIndDiag);
-            if (popTotalSnappedLoads > 0)
+            if (d.SnappedLoads > 0)
                 outcome.Warnings.Add(string.Format(
                     "Loads: {0} point load(s) across the population needed nearest-node rescue snap (CheckLoads fuzzyTol too tight or shape moved post-load creation).",
-                    popTotalSnappedLoads));
-            if (popTotalOrphanLoads > 0)
+                    d.SnappedLoads));
+            if (d.OrphanLoads > 0)
                 outcome.Warnings.Add(string.Format(
                     "Loads: {0} point load(s) across the population stayed orphan after rescue snap and were dropped by SolveLS.",
-                    popTotalOrphanLoads));
-            if (popTotalSnappedSups > 0)
+                    d.OrphanLoads));
+            if (d.SnappedSups > 0)
                 outcome.Warnings.Add(string.Format(
                     "Supports: {0} support(s) across the population needed nearest-node rescue snap (CheckSupports tolerance miss).",
-                    popTotalSnappedSups));
-            if (popTotalOrphanSups > 0)
+                    d.SnappedSups));
+            if (d.OrphanSups > 0)
                 outcome.Warnings.Add(string.Format(
                     "Supports: {0} support(s) across the population stayed orphan after rescue snap and are ignored by SolveLS.",
-                    popTotalOrphanSups));
-            if (popWithSgLoadDrop > 0)
+                    d.OrphanSups));
+            if (d.WithSgLoadDrop > 0)
                 outcome.Warnings.Add(string.Format(
                     "Loads: {0}/{1} individuals had SG point loads but TB_Model ended up with 0 - SG_Shape→TB_Model conversion dropped them all.",
-                    popWithSgLoadDrop, popN));
-            if (popWithZeroTbLoads > 0)
+                    d.WithSgLoadDrop, popN));
+            if (d.WithZeroTbLoads > 0)
                 outcome.Warnings.Add(string.Format(
                     "Loads: {0}/{1} individuals reached SolveLS with 0 nodal loads - zero RHS ⇒ zero displacement ⇒ Fitness=MaxValue. Check rule LoadVector/AreaLoadVector and RepairSupportsAndLoads.",
-                    popWithZeroTbLoads, popN));
-            if (popWithZeroTbSups > 0)
+                    d.WithZeroTbLoads, popN));
+            if (d.WithZeroTbSups > 0)
                 outcome.Warnings.Add(string.Format(
                     "Supports: {0}/{1} individuals reached SolveLS with 0 supports - unconstrained linear system ⇒ singular K ⇒ NaN/Inf displacement.",
-                    popWithZeroTbSups, popN));
-            if (popWithZeroLoadMagnitude > 0)
+                    d.WithZeroTbSups, popN));
+            if (d.WithZeroLoadMagnitude > 0)
                 outcome.Warnings.Add(string.Format(
                     "Loads: {0}/{1} individuals have Σ|Force+Moment| ≈ 0 even though TB_Load_Point objects exist - load vectors are zero (LoadVector/AreaLoadVector not propagated, or rule overwrote forces).",
-                    popWithZeroLoadMagnitude, popN));
-            if (popWithZeroConstrainedDOFs > 0)
+                    d.WithZeroLoadMagnitude, popN));
+            if (d.WithZeroConstrainedDOFs > 0)
                 outcome.Warnings.Add(string.Format(
                     "Supports: {0}/{1} individuals have 0 constrained DOFs total (TB_Support.Conditions all false or null) - SolveLS applies no BC ⇒ singular K. Check SupportCondition string on the rule.",
-                    popWithZeroConstrainedDOFs, popN));
-            if (popWithMaxValueDisp > 0)
+                    d.WithZeroConstrainedDOFs, popN));
+            if (d.WithMaxValueDisp > 0)
                 outcome.Warnings.Add(string.Format(
                     "FE solve: {0}/{1} individuals returned ALL-ZERO displacement (rawDisp=MaxValue sentinel). Means SolveLS ran fine but lV·disp = 0 ⇒ no force is being applied. Look at ΣLoadMag in the 'First individual diagnostics' line above.",
-                    popWithMaxValueDisp, popN));
-            if (popTotalLoadsAtSupportNodes > 0)
+                    d.WithMaxValueDisp, popN));
+            if (d.LoadsAtSupportNodes > 0)
             {
                 string overlapMsg = string.Format(
                     "Load/Support overlap: {0} point load(s) across the population are applied AT supported nodes; {1} of them are fully zeroed by the BC step (all 6 DOFs of that node are constrained). Total ΣLoadMag actually reaching the solver's RHS = {2:G4}.",
-                    popTotalLoadsAtSupportNodes, popTotalLoadsAllDofsConstrained, popSumFreeDofLoadMag);
+                    d.LoadsAtSupportNodes, d.LoadsAllDofsConstrained, d.SumFreeDofLoadMag);
                 // Only escalate to a Warning when BC actually wipes load - partial-fix
                 // support nodes that keep some DOFs free still let the load through and
                 // are not a problem.
-                if (popTotalLoadsAllDofsConstrained > 0)
+                if (d.LoadsAllDofsConstrained > 0)
                     outcome.Warnings.Add(overlapMsg);
                 else
                     outcome.Remarks.Add(overlapMsg);
             }
-            if (popWithNonFiniteDisp > 0)
+            if (d.WithNonFiniteDisp > 0)
                 outcome.Warnings.Add(string.Format(
                     "FE solve: {0}/{1} individuals returned Inf/NaN displacement. Means K is singular (insufficient supports, zero stiffness, or LU pivot blew up). Look at constrained_DOFs in the 'First individual diagnostics' line above.",
-                    popWithNonFiniteDisp, popN));
-
-            return outcome;
+                    d.WithNonFiniteDisp, popN));
         }
 
         // ─── Genotype helpers ───────────────────────────────────────────
