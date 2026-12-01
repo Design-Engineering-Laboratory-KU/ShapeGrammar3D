@@ -17,6 +17,8 @@ public sealed class PluginOutputDirAttribute : Attribute
 ///    plug-in references them with ExcludeAssets="runtime";
 ///  - the Rhino System folder is put on PATH so RhinoCommon finds its native library.
 /// Override the Rhino folder with the RHINO_SYSTEM_DIR environment variable.
+/// MSTest's discovery step may print "Unable to load types ... RhinoCommon": it inspects the
+/// test classes before this resolver is active. The tests are still found and run.
 /// </summary>
 [TestClass]
 public static class RhinoRuntime
@@ -26,7 +28,14 @@ public static class RhinoRuntime
         ?? @"C:\Program Files\Rhino 8\System";
 
     [AssemblyInitialize]
-    public static void Init(TestContext _)
+    public static void Init(TestContext _) => StartRhino();
+
+    /// <summary>
+    /// Runs when the test assembly is loaded, i.e. before the test framework enumerates
+    /// the test classes (whose signatures mention Rhino types).
+    /// </summary>
+    [System.Runtime.CompilerServices.ModuleInitializer]
+    internal static void InstallResolver()
     {
         var path = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
         if (!path.Contains(SystemDir, StringComparison.OrdinalIgnoreCase))
@@ -56,8 +65,6 @@ public static class RhinoRuntime
             }
             return null;
         };
-
-        StartRhino();
     }
 
     private static IDisposable? _core;
