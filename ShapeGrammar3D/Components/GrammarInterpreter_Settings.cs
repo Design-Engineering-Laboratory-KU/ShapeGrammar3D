@@ -131,8 +131,8 @@ namespace ShapeGrammar3D.Components
                 "If not supplied, falls back to observed-max normalization. KMeans uses NORMALIZED data.",
                 GH_ParamAccess.list);                                                                                              // 20
             pManager.AddVectorParameter("Gravity Dir", "GDir",
-                "Direction of gravity for self-weight loads. The vector is unitized internally; only direction matters.",
-                GH_ParamAccess.item, new Vector3d(0, -1, 0));                                                                      // 21
+                "Direction of gravity for self-weight loads. The vector is unitized internally; only direction matters. Default: (0,0,-1) (Rhino is Z-up).",
+                GH_ParamAccess.item, new Vector3d(0, 0, -1));                                                                    // 21
             pManager.AddIntegerParameter("Cluster Elite", "ClElite",
                 "Number of best individuals per cluster guaranteed to survive into the next generation. Prevents cluster extinction.\n" +
                 "0 = disabled (default). Typical value: 1–3.",

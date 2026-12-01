@@ -59,7 +59,8 @@ namespace ShapeGrammar3D.Classes
         public bool SelfWeight { get; set; } = false;
         public int CroSecOpt { get; set; } = 0;
         public List<Interval> MetricDomains { get; set; } = new List<Interval>();
-        public Vector3d GravityDir { get; set; } = new Vector3d(0, -1, 0);
+        /// <summary>Direction of gravity for self-weight (unit vector). Rhino is Z-up, so the default is -Z.</summary>
+        public Vector3d GravityDir { get; set; } = new Vector3d(0, 0, -1);
         public int ClusterElite { get; set; } = 0;
         public int CSOptIterations { get; set; } = 40;
 
@@ -111,8 +112,10 @@ namespace ShapeGrammar3D.Classes
             CSOptIterations = Math.Clamp(CSOptIterations, 1, 500);
             MaxDegreeOfParallelism = Math.Max(0, MaxDegreeOfParallelism);
 
-            if (GravityDir.Length > 1e-12) GravityDir.Unitize();
-            else GravityDir = new Vector3d(0, -1, 0);
+            // Vector3d is a struct: unitize a copy and assign it back
+            // (calling Unitize() on the property itself changed only a temporary).
+            var g = GravityDir;
+            GravityDir = g.Unitize() ? g : new Vector3d(0, 0, -1);
 
             return this;
         }
