@@ -26,7 +26,14 @@ namespace ShapeGrammar3D.Classes
         public List<int> ShapeMetrics { get; set; } = new List<int> { 0 };
         public double ShapeShrinkWrapDetailRatio { get; set; } = 0.02;
 
+        /// <summary>
+        /// When true, every random step of the run (initial population, selection,
+        /// crossover, mutation, k-means seeding) uses a generator seeded with <see cref="Seed"/>,
+        /// so the same settings and seed give the same run. When false, runs are random.
+        /// </summary>
         public bool FixedSeed { get; set; } = false;
+        /// <summary>Seed used when <see cref="FixedSeed"/> is true.</summary>
+        public int Seed { get; set; } = 42;
 
         public double DanglingWeight { get; set; } = 0.20;
         public double AngleWeight { get; set; } = 0.0;
@@ -100,6 +107,19 @@ namespace ShapeGrammar3D.Classes
 
             return this;
         }
+
+        /// <summary>Deep copy (lists are copied; everything else is a value type or string).</summary>
+        public GrammarInterpreterSettings Clone()
+        {
+            var copy = (GrammarInterpreterSettings)MemberwiseClone();
+            copy.TopologyMetrics = TopologyMetrics != null ? new List<int>(TopologyMetrics) : new List<int>();
+            copy.ShapeMetrics = ShapeMetrics != null ? new List<int>(ShapeMetrics) : new List<int>();
+            copy.MetricDomains = MetricDomains != null ? new List<Interval>(MetricDomains) : new List<Interval>();
+            return copy;
+        }
+
+        /// <summary>Random generator for one run: seeded when <see cref="FixedSeed"/> is true.</summary>
+        public Random CreateRandom() => GAOperators.CreateRandom(FixedSeed, Seed);
     }
 
     public class GH_GrammarInterpreterSettings : GH_Goo<GrammarInterpreterSettings>
@@ -112,45 +132,7 @@ namespace ShapeGrammar3D.Classes
         public override string TypeDescription => "Grammar Interpreter settings";
         public override IGH_Goo Duplicate()
         {
-            return new GH_GrammarInterpreterSettings(Value == null ? null : new GrammarInterpreterSettings
-            {
-                PopulationSize = Value.PopulationSize,
-                Generations = Value.Generations,
-                Clusters = Value.Clusters,
-                MutationProb = Value.MutationProb,
-                CrossoverProb = Value.CrossoverProb,
-                EliteProb = Value.EliteProb,
-                TopologyWeight = Value.TopologyWeight,
-                ShapeWeight = Value.ShapeWeight,
-                FitnessWeight = Value.FitnessWeight,
-                KMeansIterations = Value.KMeansIterations,
-                ReclusterInterval = Value.ReclusterInterval,
-                TopologyMetrics = Value.TopologyMetrics != null ? new List<int>(Value.TopologyMetrics) : new List<int>(),
-                ShapeMetrics = Value.ShapeMetrics != null ? new List<int>(Value.ShapeMetrics) : new List<int>(),
-                ShapeShrinkWrapDetailRatio = Value.ShapeShrinkWrapDetailRatio,
-                FixedSeed = Value.FixedSeed,
-                DanglingWeight = Value.DanglingWeight,
-                AngleWeight = Value.AngleWeight,
-                LengthWeight = Value.LengthWeight,
-                IntersectionWeight = Value.IntersectionWeight,
-                RepetWeight = Value.RepetWeight,
-                DuplicateWeight = Value.DuplicateWeight,
-                AngleMinDeg = Value.AngleMinDeg,
-                AngleOptDeg = Value.AngleOptDeg,
-                LenTooShort = Value.LenTooShort,
-                LenOptLow = Value.LenOptLow,
-                LenOptHigh = Value.LenOptHigh,
-                LenTooLong = Value.LenTooLong,
-                NumObjectives = Value.NumObjectives,
-                SingleObjType = Value.SingleObjType,
-                UtilObjType = Value.UtilObjType,
-                SelfWeight = Value.SelfWeight,
-                CroSecOpt = Value.CroSecOpt,
-                MetricDomains = Value.MetricDomains != null ? new List<Interval>(Value.MetricDomains) : new List<Interval>(),
-                GravityDir = Value.GravityDir,
-                ClusterElite = Value.ClusterElite,
-                CSOptIterations = Value.CSOptIterations
-            });
+            return new GH_GrammarInterpreterSettings(Value?.Clone());
         }
         public override string ToString()
         {

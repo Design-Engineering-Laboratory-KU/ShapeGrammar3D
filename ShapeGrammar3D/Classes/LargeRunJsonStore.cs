@@ -244,6 +244,7 @@ namespace ShapeGrammar3D.Classes
                 _w.WriteNumber("croSecOpt", s.CroSecOpt);
                 _w.WriteBoolean("useSelfWeight", s.SelfWeight);
                 _w.WriteBoolean("fixedSeed", s.FixedSeed);
+                _w.WriteNumber("seed", s.Seed);
                 _w.WriteNumber("shapeShrinkWrapDetailRatio", s.ShapeShrinkWrapDetailRatio);
 
                 _w.WriteStartArray("topologyMetrics");

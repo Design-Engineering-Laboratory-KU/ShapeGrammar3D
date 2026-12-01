@@ -517,6 +517,7 @@ namespace ShapeGrammar3D.Components
             s.CroSecOpt = TryInt(p, "croSecOpt", s.CroSecOpt);
             s.SelfWeight = TryBool(p, "useSelfWeight", s.SelfWeight);
             s.FixedSeed = TryBool(p, "fixedSeed", s.FixedSeed);
+            s.Seed = TryInt(p, "seed", s.Seed); // absent in files written before the seed was added
             s.ShapeShrinkWrapDetailRatio = TryDouble(p, "shapeShrinkWrapDetailRatio", s.ShapeShrinkWrapDetailRatio);
 
             if (p.TryGetProperty("topologyMetrics", out var tm) && tm.ValueKind == JsonValueKind.Array)

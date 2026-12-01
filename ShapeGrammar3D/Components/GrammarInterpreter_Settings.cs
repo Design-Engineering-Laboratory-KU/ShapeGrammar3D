@@ -57,7 +57,7 @@ namespace ShapeGrammar3D.Components
                 "Detail level for Shape Metric 14 (ShrinkWrap Volume) as bbox-diagonal ratio. Smaller = finer mesh, slower.",
                 GH_ParamAccess.item, 0.02);                                                                                       // 12b
             pManager.AddBooleanParameter("Fixed Seed", "FixSeed",
-                "Use a deterministic pre-generated population (same genotypes every run) for controlled metric comparison experiments.",
+                "Reproducible run: every random step (initial population, selection, crossover, mutation, k-means) uses a generator seeded with Seed, so the same settings and seed give the same run. False = random run.",
                 GH_ParamAccess.item, false);                                                                                       // 13
 
             pManager.AddNumberParameter("Dangling Weight", "wDang",
@@ -141,6 +141,9 @@ namespace ShapeGrammar3D.Components
                 "Maximum FSD iterations for cross-section optimization. Higher = better convergence to 90% utilization but slower.\n" +
                 "Default: 40. Typical range: 10–100.",
                 GH_ParamAccess.item, 40);                                                                                          // 23
+            pManager.AddIntegerParameter("Seed", "Seed",
+                "Random seed used when Fixed Seed is true. Default: 42.",
+                GH_ParamAccess.item, 42);                                                                                          // 35
 
             pManager[11].Optional = true;
             pManager[12].Optional = true;
@@ -187,6 +190,7 @@ namespace ShapeGrammar3D.Components
             Vector3d gravityDir = settings.GravityDir;
             int clusterElite = settings.ClusterElite;
             int csOptIterations = settings.CSOptIterations;
+            int seed = settings.Seed;
             double shrinkWrapDetail = settings.ShapeShrinkWrapDetailRatio;
 
             DA.GetData(0, ref populationSize);
@@ -235,6 +239,7 @@ namespace ShapeGrammar3D.Components
             DA.GetData(32, ref gravityDir);
             DA.GetData(33, ref clusterElite);
             DA.GetData(34, ref csOptIterations);
+            DA.GetData(35, ref seed);
 
             settings.PopulationSize = populationSize;
             settings.Generations = generations;
@@ -248,6 +253,7 @@ namespace ShapeGrammar3D.Components
             settings.KMeansIterations = kmeansIterations;
             settings.ReclusterInterval = reclusterInterval;
             settings.FixedSeed = fixedSeed;
+            settings.Seed = seed;
             settings.ShapeShrinkWrapDetailRatio = shrinkWrapDetail;
             settings.DanglingWeight = danglingWeight;
             settings.AngleWeight = angleWeight;
@@ -274,7 +280,8 @@ namespace ShapeGrammar3D.Components
             DA.SetData(0, new GH_GrammarInterpreterSettings(settings));
             DA.SetData(1,
                 $"Settings: Pop={settings.PopulationSize}, Gen={settings.Generations}, Clusters={settings.Clusters}, " +
-                $"Obj={settings.NumObjectives}, CSOpt={settings.CroSecOpt}, KIter={settings.KMeansIterations}");
+                $"Obj={settings.NumObjectives}, CSOpt={settings.CroSecOpt}, KIter={settings.KMeansIterations}" +
+                (settings.FixedSeed ? $", Seed={settings.Seed}" : ", Seed=random"));
         }
 
         protected override System.Drawing.Bitmap Icon => Properties.Resources.icons_P_Settings;

@@ -22,6 +22,17 @@ namespace ShapeGrammar3D.Classes
         public double BlxAlpha { get; set; } = 0.3;
         public int NumObjectives { get; set; } = 2;
 
+        [NonSerialized] private Random _rng = new Random();
+
+        /// <summary>
+        /// Random source for every stochastic step. Set a seeded generator for reproducible runs.
+        /// </summary>
+        public Random Rng
+        {
+            get => _rng ??= new Random();
+            set => _rng = value ?? new Random();
+        }
+
         // ── State ────────────────────────────────────────────────────────
         private int _currentGeneration;
         private List<GAIndividual> _previousParents;
@@ -46,66 +57,10 @@ namespace ShapeGrammar3D.Classes
             List<int> chromosomeLengths,
             List<int> ruleMarkers)
         {
-            if (chromosomeLengths == null) throw new ArgumentNullException(nameof(chromosomeLengths));
-            if (ruleMarkers == null) throw new ArgumentNullException(nameof(ruleMarkers));
-            if (chromosomeLengths.Count != ruleMarkers.Count)
-                throw new ArgumentException("chromosomeLengths and ruleMarkers must have the same count.");
-
+            var generation = GAOperators.CreateStratifiedPopulation(populationCount, chromosomeLengths, ruleMarkers, Rng);
             _chromosomeTemplateLengths = new List<int>(chromosomeLengths);
             _ruleMarkersTemplate = new List<int>(ruleMarkers);
-
-            var generation = new List<GAIndividual>();
-
-            for (int cnt = 0; cnt < populationCount; cnt++)
-            {
-                double t = (double)cnt / Math.Max(1, populationCount - 1);
-
-                var chromosome = new List<int>();
-                var chromosomeParam = new List<double>();
-
-                for (int i = 0; i < chromosomeLengths.Count; i++)
-                {
-                    int len = chromosomeLengths[i];
-                    int ruleId = ruleMarkers[i];
-
-                    double activationProb = GetActivationProbability(ruleId, t);
-
-                    chromosome.Add(ruleId);
-                    chromosomeParam.Add(ruleId);
-
-                    for (int j = 0; j < len; j++)
-                    {
-                        chromosome.Add(GAIndividual._rng.NextDouble() < activationProb ? 1 : 0);
-                        chromosomeParam.Add(GAIndividual._rng.NextDouble());
-                    }
-
-                    chromosome.Add(UT.RULE_END_MARKER);
-                    chromosomeParam.Add(UT.RULE_END_MARKER);
-                }
-
-                generation.Add(new GAIndividual(chromosome, chromosomeParam));
-            }
-
-            for (int i = generation.Count - 1; i > 0; i--)
-            {
-                int j = Random.Shared.Next(i + 1);
-                (generation[i], generation[j]) = (generation[j], generation[i]);
-            }
-
             return generation;
-        }
-
-        private static double GetActivationProbability(int ruleId, double t)
-        {
-            if (ruleId == UT.RULE011_MARKER || ruleId == UT.RULE020_MARKER)
-                return 0.75 + 0.10 * t;
-            if (ruleId == UT.RULE041_MARKER || ruleId == UT.RULE051_MARKER)
-                return 0.70 + 0.20 * t;
-            if (ruleId == UT.RULE010_MARKER)
-                return 0.40 + 0.30 * t;
-            if (ruleId == UT.RULE031_MARKER || ruleId == UT.RULE032_MARKER)
-                return 0.45 + 0.40 * t;  // Rotation: 45%-85%
-            return 0.30 + 0.60 * t;
         }
 
         // ══════════════════════════════════════════════════════════════════
@@ -347,12 +302,7 @@ namespace ShapeGrammar3D.Classes
                 GAIndividual p1 = TournamentSelect(parents);
                 GAIndividual p2 = TournamentSelect(parents);
 
-                TwoPointCrossover(p1, p2, out GAIndividual child1, out GAIndividual child2);
-                CrossoverBlxAlpha(p1, p2, out List<double> paramChild1, out List<double> paramChild2);
-
-                child1.ChromosomeParam = AlignChromosomeParams(child1, paramChild1);
-                child2.ChromosomeParam = AlignChromosomeParams(child2, paramChild2);
-
+                var (child1, child2) = GAOperators.Recombine(p1, p2, BlxAlpha, Rng);
                 offspring.Add(child1);
                 offspring.Add(child2);
             }
@@ -380,130 +330,12 @@ namespace ShapeGrammar3D.Classes
         private GAIndividual TournamentSelect(List<GAIndividual> population)
         {
             int sampleSize = Math.Min(3, population.Count);
-            var tournament = population
-                .OrderBy(_ => Random.Shared.Next())
-                .Take(sampleSize)
-                .ToList();
+            var tournament = GAOperators.Sample(population, sampleSize, Rng);
 
             return tournament
                 .OrderBy(i => i.Rank)
                 .ThenByDescending(i => i.CrowdingDistance)
                 .First();
-        }
-
-        // ══════════════════════════════════════════════════════════════════
-        //  Genetic operators (same as SG_GA)
-        // ══════════════════════════════════════════════════════════════════
-
-        private void TwoPointCrossover(
-            GAIndividual parent1, GAIndividual parent2,
-            out GAIndividual child1, out GAIndividual child2)
-        {
-            int size = parent1.Chromosome.Count;
-            if (size < 2)
-            {
-                child1 = parent1.Clone();
-                child2 = parent2.Clone();
-                return;
-            }
-
-            var chromo1 = new List<int>(parent1.Chromosome);
-            var chromo2 = new List<int>(parent2.Chromosome);
-
-            int point1 = Random.Shared.Next(1, size);
-            int point2 = Random.Shared.Next(1, size - 1);
-            if (point2 >= point1)
-                point2++;
-            else
-            {
-                int temp = point1;
-                point1 = point2;
-                point2 = temp;
-            }
-
-            for (int i = point1; i < point2; i++)
-            {
-                int tmp = chromo1[i];
-                chromo1[i] = chromo2[i];
-                chromo2[i] = tmp;
-            }
-
-            child1 = new GAIndividual(chromo1, parent1.ChromosomeParam.ToList());
-            child2 = new GAIndividual(chromo2, parent2.ChromosomeParam.ToList());
-        }
-
-        private void CrossoverBlxAlpha(
-            GAIndividual parent1, GAIndividual parent2,
-            out List<double> child1, out List<double> child2)
-        {
-            var p1 = new List<double>(parent1.ChromosomeParam);
-            var p2 = new List<double>(parent2.ChromosomeParam);
-
-            child1 = new List<double>();
-            child2 = new List<double>();
-
-            if (p1.Count == 0) return;
-
-            var invalidIndices = new List<int>();
-            var invalidValues = new List<double>();
-
-            for (int i = p1.Count - 1; i >= 0; i--)
-            {
-                if (p1[i] < 0 || p1[i] > 1)
-                {
-                    invalidIndices.Insert(0, i);
-                    invalidValues.Insert(0, p1[i]);
-                    p1.RemoveAt(i);
-                    p2.RemoveAt(i);
-                }
-            }
-
-            for (int i = 0; i < p1.Count; i++)
-            {
-                double minX = Math.Min(p1[i], p2[i]);
-                double maxX = Math.Max(p1[i], p2[i]);
-                double dx = Math.Abs(p1[i] - p2[i]);
-
-                double minCx = minX - BlxAlpha * dx;
-                double maxCx = maxX + BlxAlpha * dx;
-
-                double gene1 = (maxCx - minCx) * Random.Shared.NextDouble() + minCx;
-                double gene2 = (maxCx - minCx) * Random.Shared.NextDouble() + minCx;
-
-                child1.Add(Clamp(gene1, 0.0, 1.0));
-                child2.Add(Clamp(gene2, 0.0, 1.0));
-            }
-
-            for (int i = 0; i < invalidIndices.Count; i++)
-            {
-                child1.Insert(invalidIndices[i], invalidValues[i]);
-                child2.Insert(invalidIndices[i], invalidValues[i]);
-            }
-        }
-
-        private List<double> AlignChromosomeParams(GAIndividual owner, List<double> candidateParams)
-        {
-            if (owner == null)
-                throw new ArgumentNullException(nameof(owner));
-
-            int length = owner.Chromosome.Count;
-            var result = new List<double>(length);
-
-            for (int i = 0; i < length; i++)
-            {
-                double value = (candidateParams != null && i < candidateParams.Count)
-                    ? candidateParams[i]
-                    : 0.5;
-
-                if (owner.Chromosome[i] < 0)
-                    value = owner.Chromosome[i];
-                else
-                    value = Clamp(value, 0.0, 1.0);
-
-                result.Add(value);
-            }
-
-            return result;
         }
 
         // ══════════════════════════════════════════════════════════════════
@@ -515,34 +347,7 @@ namespace ShapeGrammar3D.Classes
             if (individuals == null || individuals.Count == 0) return;
             if (_chromosomeTemplateLengths != null && _chromosomeTemplateLengths.Count > 0) return;
 
-            List<int> chromo = individuals[0].Chromosome;
-            var lengths = new List<int>();
-            var markers = new List<int>();
-            int i = 0;
-
-            while (i < chromo.Count)
-            {
-                markers.Add(chromo[i]);
-                i++;
-                int len = 0;
-                while (i < chromo.Count && chromo[i] != UT.RULE_END_MARKER && chromo[i] != -999)
-                {
-                    len++;
-                    i++;
-                }
-                lengths.Add(len);
-                i++;
-            }
-
-            _chromosomeTemplateLengths = lengths;
-            _ruleMarkersTemplate = markers;
-        }
-
-        private static double Clamp(double value, double min, double max)
-        {
-            if (value < min) return min;
-            if (value > max) return max;
-            return value;
+            (_chromosomeTemplateLengths, _ruleMarkersTemplate) = GAOperators.ParseSegments(individuals[0].Chromosome);
         }
     }
 }
