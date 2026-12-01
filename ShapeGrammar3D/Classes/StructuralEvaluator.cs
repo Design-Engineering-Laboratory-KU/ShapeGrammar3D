@@ -171,6 +171,16 @@ namespace ShapeGrammar3D.Classes
             return outcome;
         }
 
+        private static readonly System.Text.RegularExpressions.Regex ZeroStruts =
+            new System.Text.RegularExpressions.Regex(@"(?<![\d.])0 struts");
+
+        /// <summary>
+        /// Rule messages worth a warning: a missing gene segment ("wrong marker") or a rule
+        /// that found no struts. "70 struts at ..." is a normal status line, not a problem.
+        /// </summary>
+        internal static bool IsRuleProblem(string msg) =>
+            msg != null && (msg.Contains("wrong marker") || ZeroStruts.IsMatch(msg));
+
         /// <summary>Per-run values shared (read-only) by every individual.</summary>
         private sealed class EvalContext
         {
@@ -265,8 +275,7 @@ namespace ShapeGrammar3D.Classes
                 for (int j = 0; j < rules.Count; j++)
                 {
                     string msg = rules[j].RuleOperation(ref shape, ref gt);
-                    if (i == 0 && msg != null && (msg.Contains("wrong marker")
-                                                  || msg.Contains("0 struts")))
+                    if (i == 0 && IsRuleProblem(msg))
                         res.Warnings.Add(msg);
                 }
 

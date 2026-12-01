@@ -79,3 +79,18 @@ public class RuleTests
         Assert.AreEqual(1, shape.Elems.Count, "shape must stay unchanged");
     }
 }
+
+[TestClass]
+public class RuleMessageTests
+{
+    [TestMethod]
+    public void OnlyRealRuleProblemsBecomeWarnings()
+    {
+        Assert.IsTrue(ShapeGrammar3D.Classes.StructuralEvaluator.IsRuleProblem("Autorule010_3D - wrong marker"));
+        Assert.IsTrue(ShapeGrammar3D.Classes.StructuralEvaluator.IsRuleProblem("AutoRule032-3D - 0 struts/columns matched. "));
+        Assert.IsTrue(ShapeGrammar3D.Classes.StructuralEvaluator.IsRuleProblem("SG_AutoRule_02_3D: 0 struts at 0/88 eligible nodes"));
+        Assert.IsFalse(ShapeGrammar3D.Classes.StructuralEvaluator.IsRuleProblem("SG_AutoRule_02_3D: 70 struts at 70/88 eligible nodes"));
+        Assert.IsFalse(ShapeGrammar3D.Classes.StructuralEvaluator.IsRuleProblem("SG_AutoRule_02_3D: 10 struts at 10/88 eligible nodes"));
+        Assert.IsFalse(ShapeGrammar3D.Classes.StructuralEvaluator.IsRuleProblem(null));
+    }
+}
