@@ -10,18 +10,15 @@ using ShapeGrammar3D.Classes.Toolbox;
 namespace ShapeGrammar3D.Classes
 {
     /// <summary>
-    /// Reusable static helpers that mirror the private GA evaluation /
-    /// FEM / cross-section optimization pipeline of
-    /// <see cref="ShapeGrammar3D.Components.GrammarInterpreter_FromSgShape"/>.
+    /// GA evaluation pipeline: applies the rules to each individual, runs the FE
+    /// analysis and the optional cross-section optimisation, and writes fitness,
+    /// objectives and metrics back to the individual. Used by the large-run
+    /// interpreters (GI_LargeSg, GI_LargeBnd) and GI_LargeJson Reader.
     ///
     /// Supports CroSecOpt modes:
     ///   0 = off, 1 = Rect FSD, 2 = SHS catalog FSD.
-    /// Other CroSecOpt modes silently fall back to Rect FSD with a warning
+    /// Other CroSecOpt modes fall back to Rect FSD with a warning
     /// returned in <see cref="EvaluationOutcome.Warnings"/>.
-    ///
-    /// This class is intentionally a copy of the relevant logic so that
-    /// GrammarInterpreter_FromSgShape stays untouched. Behavior should
-    /// remain consistent with that component for the supported modes.
     /// </summary>
     public static class StructuralEvaluator
     {
@@ -48,8 +45,7 @@ namespace ShapeGrammar3D.Classes
         // ─── Public entry points ────────────────────────────────────────
 
         /// <summary>
-        /// Builds the chromosome length list for a list of rules, mirroring
-        /// the logic in GrammarInterpreter_FromSgShape.GetChromosomeLengths.
+        /// Builds the chromosome length list (genes per rule) for a list of rules.
         /// </summary>
         public static List<int> GetChromosomeLengths(List<SG_Rule> rules, SG_Shape inputShape)
         {
@@ -84,8 +80,7 @@ namespace ShapeGrammar3D.Classes
         }
 
         /// <summary>
-        /// Reorders rules so SG_AutoRule_InitShape_3D rules come first,
-        /// mirroring GrammarInterpreter_FromSgShape.EnsureInitShapeFirst.
+        /// Reorders rules so SG_AutoRule_InitShape_3D rules come first.
         /// </summary>
         public static List<SG_Rule> EnsureInitShapeFirst(List<SG_Rule> rules)
         {

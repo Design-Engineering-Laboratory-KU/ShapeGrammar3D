@@ -43,11 +43,6 @@
   </Target>
   
   <ItemGroup>
-    <Compile Remove="Components\GrammarInterpreter_Auto.cs" />
-    <Compile Remove="Components\GrammarInterpreter_Auto2.cs" />
-    <Compile Remove="Components\GrammarInterpreter_Auto3.cs" />
-    <Compile Remove="Components\GrammarInterpreter_Auto4.cs" />
-    <Compile Remove="Components\GrammarInterpreter_Auto5.cs" />
     <Compile Remove="Properties\AssemblyInfo.cs" />
   </ItemGroup>
   
