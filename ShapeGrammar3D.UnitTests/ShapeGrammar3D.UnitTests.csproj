@@ -3,22 +3,41 @@
   <PropertyGroup>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <TargetFramework>net7.0-windows</TargetFramework>
+    <TargetFramework>net8.0-windows</TargetFramework>
     <IsTestProject>true</IsTestProject>
     <IsPackable>false</IsPackable>
     <LangVersion>latest</LangVersion>
-    <DisableTransitiveProjectReferences>false</DisableTransitiveProjectReferences>
+    <!-- Plug-in build that the tests load at run time (see RhinoRuntime.cs). -->
+    <PluginOutputDir>$(MSBuildThisFileDirectory)..\ShapeGrammar3D\bin\$(Configuration)\net7.0-windows\</PluginOutputDir>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.9.0" />
     <PackageReference Include="MSTest.TestFramework" Version="3.2.2" />
     <PackageReference Include="MSTest.TestAdapter" Version="3.2.2" />
-    <PackageReference Include="Moq" Version="4.20.72" />
+    <PackageReference Include="CSparse" Version="4.3.0" />
+    <PackageReference Include="Grasshopper" Version="8.0.23304.9001" ExcludeAssets="runtime" />
+  </ItemGroup>
+
+  <!--
+    The plug-in builds to ShapeGrammar3D.gha. A normal ProjectReference puts the .gha into the
+    test host's trusted-assembly list, and the .NET host then refuses to start
+    ("Failed to create CoreCLR, HRESULT: 0x80070057"). So the plug-in is built first, the tests
+    compile against the .gha, it is kept out of deps.json (Private=false), and RhinoRuntime.cs
+    loads it at run time.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\ShapeGrammar3D\ShapeGrammar3D.csproj" ReferenceOutputAssembly="false" />
+    <Reference Include="ShapeGrammar3D">
+      <HintPath>$(PluginOutputDir)ShapeGrammar3D.gha</HintPath>
+      <Private>false</Private>
+    </Reference>
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\ShapeGrammar3D\ShapeGrammar3D.csproj" />
+    <AssemblyAttribute Include="ShapeGrammar3D.UnitTests.PluginOutputDirAttribute">
+      <_Parameter1>$(PluginOutputDir)</_Parameter1>
+    </AssemblyAttribute>
   </ItemGroup>
 
   <ItemGroup>
