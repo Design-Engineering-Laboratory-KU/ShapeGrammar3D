@@ -81,12 +81,6 @@ namespace ShapeGrammar3D.Classes.Rules
             return base.GetChromosomeLength(shape);
         }
 
-        public override void NewRuleParameters(Random random, SG_Shape ss) { }
-        public override SG_Rule CopyRule(SG_Rule rule)
-        {
-            throw new NotImplementedException();
-        }
-
         public override string RuleOperation(ref SG_Shape ss_ref, ref SG_Genotype gt)
         {
             int sid = -999, eid = -999;
@@ -272,9 +266,5 @@ namespace ShapeGrammar3D.Classes.Rules
             return "Auto-rule 01_3D successfully applied.";
         }
 
-        public override State GetNextState()
-        {
-            throw new NotImplementedException();
-        }
     }
 }

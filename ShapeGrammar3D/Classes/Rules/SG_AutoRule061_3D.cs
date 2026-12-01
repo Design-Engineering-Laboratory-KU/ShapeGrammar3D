@@ -32,12 +32,6 @@ namespace ShapeGrammar3D.Classes.Rules
         // --- methods ---
         public override RuleIterationTarget IterationTarget => RuleIterationTarget.Studs;
 
-        public override void NewRuleParameters(Random random, SG_Shape ss) { }
-        public override SG_Rule CopyRule(SG_Rule rule)
-        {
-            throw new NotImplementedException();
-        }
-
         /// <summary>
         /// Top-chord connector. For every RULE020 strut, only the TWO adjacent
         /// InitShape base beams (one on each side of the focus base beam) are
@@ -58,9 +52,5 @@ namespace ShapeGrammar3D.Classes.Rules
                 minRatio: MinRatio);
         }
 
-        public override State GetNextState()
-        {
-            throw new NotImplementedException();
-        }
     }
 }

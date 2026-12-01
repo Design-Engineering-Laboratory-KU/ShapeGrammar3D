@@ -15,23 +15,6 @@ using ShapeGrammar3D.Classes.Toolbox;
 
 namespace ShapeGrammar3D.Classes
 {
-    
-
-    // --- variables ---
-
-    // --- input ---
-
-    // --- solve ---
-
-    // --- output ---
-
-
-    // --- properties ---
-
-    // --- constructors ---
-
-    // --- methods ---
-
     public class UT
     {
         public static double PRES = 0.001;
@@ -73,122 +56,10 @@ namespace ShapeGrammar3D.Classes
         public static string GR_MISC = "99. Misc";
 
 
-        /// <summary>
-        /// Works as a grammar interpreter by applying the list of rules to the shape
-        /// </summary>
-        /// <param name="rules"></param>
-        /// <param name="ss"></param>
-        public static SG_Shape ApplyRulesToSimpleShape(List<SG_Rule> rules, SG_Shape ss)
-        {
-            SG_Shape ssCopy = UT.DeepCopy(ss) ; 
-            foreach (SG_Rule rule in rules)
-            {
-                try
-                {
-                    string message = rule.RuleOperation(ref ssCopy);
-                    //comp.AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, message);
-                }
-                catch // (Exception ex)
-                {
-                    //comp.AddRuntimeMessage(GH_RuntimeMessageLevel.Error, ex.Message);;
-                }
-
-            }
-            return ssCopy;
-        }
-
-
-        /// <summary>
-        /// Private method for creating the boolean support conditions from the simple shape conditions
-        /// </summary>
-        /// <param name="condInt"></param>
-        /// <returns></returns>
-        private static List<bool> CreateBooleanConditions(int condInt)
-        {
-            List<bool> conditions = new List<bool>() { false, false, false, false, false, false };
-            int val = condInt;
-            for (int i = 5; i >= 0; i--)
-            {
-                int rest = (int)Math.Pow(2, i);
-                if (val - rest >= 0)
-                {
-                    conditions[i] = true;
-                    val -= rest;
-                }
-            }
-            return conditions;
-        }
-
-
-
-        public static void TakeRandomItem(List<object> fromList, List<double> weights, Random random, out object item)
-        {
-            // find the sum of weights
-            double sum_of_weights = weights.Sum();
-            object el = new object();
-            // initiate random
-            //var random = new Random();
-            double rnd = RandomExtensions.NextDouble(random, 0, sum_of_weights);
-            //Console.WriteLine("Random number selected: {0}", rnd);
-            for (int i = 0; i < weights.Count; i++)
-            {
-                if (rnd < weights[i])
-                {
-                    el = fromList[i];
-                    break;
-                }
-                rnd -= weights[i];
-            }
-            item = el;
-        }
-
-        public static class RandomExtensions
-        {
-            public static double NextDouble(Random random, double min, double max)
-            {
-                return random.NextDouble() * (max - min) + min;
-            }
-        }
-
         public static List<T> DeepCopyList<T>(IEnumerable<T> source)
             where T : IDeepCloneable<T>
         {
             return source?.Select(x => x.DeepClone()).ToList();
-        }
-        /// <summary>
-        /// Deep copy for SG_Shape using its DeepCopy method.
-        /// </summary>
-        /// <param name="ss"></param>
-        /// <returns></returns>
-        public static SG_Shape DeepCopy(SG_Shape ss)
-        {
-            return ss?.DeepCopy();
-        }
-
-        /// <summary>
-        /// Deep copy for List of SG_Shape using each item's DeepCopy method.
-        /// </summary>
-        /// <param name="shapes"></param>
-        /// <returns></returns>
-        public static List<SG_Shape> DeepCopy(List<SG_Shape> shapes)
-        {
-            if (shapes == null)
-                return null;
-
-            return shapes.Select(s => s?.DeepCopy()).ToList();
-        }
-
-        /// <summary>
-        /// Deep copy for List of GAIndividual using each item's Clone method.
-        /// </summary>
-        /// <param name="individuals"></param>
-        /// <returns></returns>
-        public static List<GAIndividual> DeepCopy(List<GAIndividual> individuals)
-        {
-            if (individuals == null)
-                return null;
-
-            return individuals.Select(i => i?.Clone()).ToList();
         }
     }
 }

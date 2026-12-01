@@ -68,13 +68,6 @@ namespace ShapeGrammar3D.Classes.Rules
 
         public override RuleIterationTarget IterationTarget => RuleIterationTarget.Studs;
 
-        public override void NewRuleParameters(Random random, SG_Shape ss) { }
-
-        public override SG_Rule CopyRule(SG_Rule rule)
-        {
-            throw new NotImplementedException();
-        }
-
         public override string RuleOperation(ref SG_Shape ss_ref, ref SG_Genotype gt)
         {
             if (Domain == null || Domain.Length < 2)
@@ -143,11 +136,6 @@ namespace ShapeGrammar3D.Classes.Rules
                 ? " [Elem Name list matched no element names — rotated all strut/column-like 1D members instead]"
                 : string.Empty;
             return $"Auto-rule 032-3D: {relevantElems.Count} struts rotated ({mode}, default={defaultAngle:F3} rad){nameNote}";
-        }
-
-        public override State GetNextState()
-        {
-            throw new NotImplementedException();
         }
 
         /// <summary>

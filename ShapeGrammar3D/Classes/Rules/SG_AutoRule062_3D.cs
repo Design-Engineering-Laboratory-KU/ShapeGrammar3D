@@ -32,12 +32,6 @@ namespace ShapeGrammar3D.Classes.Rules
         // --- methods ---
         public override RuleIterationTarget IterationTarget => RuleIterationTarget.Studs;
 
-        public override void NewRuleParameters(Random random, SG_Shape ss) { }
-        public override SG_Rule CopyRule(SG_Rule rule)
-        {
-            throw new NotImplementedException();
-        }
-
         /// <summary>
         /// Adds diagonal braces within the top-chord plane defined by the rule061
         /// ties. For every pair of InitShape base beams (A, B) that are linked by
@@ -63,9 +57,5 @@ namespace ShapeGrammar3D.Classes.Rules
                 minRatio: MinRatio);
         }
 
-        public override State GetNextState()
-        {
-            throw new NotImplementedException();
-        }
     }
 }

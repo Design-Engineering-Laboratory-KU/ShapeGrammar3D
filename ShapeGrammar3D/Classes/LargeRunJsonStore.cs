@@ -489,4 +489,23 @@ namespace ShapeGrammar3D.Classes
         public List<string> ShapeMetricLabels { get; set; }
         public SG_Shape IniShape { get; set; }
     }
+
+    /// <summary>
+    /// Per-generation per-cluster aggregate metrics for convergence plots and JSON summary.
+    /// </summary>
+    [Serializable]
+    public class GenClusterAggregate
+    {
+        public int Generation { get; set; }
+        public int Cluster { get; set; }
+        public int Count { get; set; }
+        public double BestFitness { get; set; } = double.NaN;
+        public double WorstFitness { get; set; } = double.NaN;
+        public double AvgFitness { get; set; } = double.NaN;
+        public double AvgFeas { get; set; } = 0.0;
+        public double AvgVDang { get; set; } = 0.0;
+        public double AvgVAng { get; set; } = 0.0;
+        public double AvgVLen { get; set; } = 0.0;
+        public string BestId { get; set; }
+    }
 }

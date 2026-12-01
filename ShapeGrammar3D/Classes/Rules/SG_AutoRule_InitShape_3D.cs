@@ -109,28 +109,6 @@ namespace ShapeGrammar3D.Classes.Rules
             return Math.Max(11, totalSlots + 2);
         }
 
-        public override void NewRuleParameters(Random random, SG_Shape ss) { }
-
-        public override SG_Rule CopyRule(SG_Rule rule)
-        {
-            var src = rule as SG_AutoRule_InitShape_3D;
-            if (src == null) return this;
-            return new SG_AutoRule_InitShape_3D(
-                src.DesignSpace,
-                src.RequiredLines != null ? new List<Line>(src.RequiredLines) : new List<Line>(),
-                src.OptionalLines != null ? new List<Line>(src.OptionalLines) : new List<Line>(),
-                src.MaxPointsPerLine,
-                src.MinSupportsPerLine,
-                src.CrossSection, src.LoadVector, src.SupportCondition,
-                src.AreaLoadVector, src.UseSelfWeight,
-                src.BoundaryBrep, src.BoundaryMesh, src.BoundaryBeamConstraintMode,
-                src.MinSupportSpacing,
-                src.ProjectBeamsToRoof,
-                src.ProjectionSampleCount);
-        }
-
-        public override State GetNextState() => State.beta;
-
         public override string RuleOperation(ref SG_Shape ss, ref SG_Genotype gt)
         {
             int sid = -999, eid = -999;

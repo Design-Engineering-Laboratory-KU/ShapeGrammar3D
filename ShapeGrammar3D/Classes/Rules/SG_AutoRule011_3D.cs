@@ -49,11 +49,6 @@ namespace ShapeGrammar3D.Classes.Rules
         // methods of parent class
         public override RuleIterationTarget IterationTarget => RuleIterationTarget.Nodes;
 
-        public override void NewRuleParameters(Random random, SG_Shape ss) { }
-        public override SG_Rule CopyRule(SG_Rule rule)
-        {
-            throw new NotImplementedException();
-        }
         public override string RuleOperation(ref SG_Shape ss_ref, ref SG_Genotype gt)
         {
 
@@ -123,10 +118,6 @@ namespace ShapeGrammar3D.Classes.Rules
 
             return returnMessage;
 
-        }
-        public override State GetNextState()
-        {
-            throw new NotImplementedException();
         }
 
         // methods of this class

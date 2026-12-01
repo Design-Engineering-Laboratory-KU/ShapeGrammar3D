@@ -31,17 +31,6 @@ namespace ShapeGrammar3D.Classes.Rules
 
         public override RuleIterationTarget IterationTarget => RuleIterationTarget.Nodes;
 
-        public override void NewRuleParameters(Random random, SG_Shape ss) { }
-
-        public override SG_Rule CopyRule(SG_Rule rule)
-        {
-            var src = rule as SG_AutoRule012_3D;
-            if (src == null) return this;
-            return new SG_AutoRule012_3D(
-                src.ElemNames != null ? new List<string>(src.ElemNames) : new List<string>(),
-                src.Domain != null ? (double[])src.Domain.Clone() : new[] { -1.0, 1.0 });
-        }
-
         public override string RuleOperation(ref SG_Shape ss_ref, ref SG_Genotype gt)
         {
             int sid = -999, eid = -999;
@@ -116,9 +105,5 @@ namespace ShapeGrammar3D.Classes.Rules
             return $"Auto-rule 012-3D: moved {movedCount}/{targetNodes.Count} Rule01 mid-nodes in Z (domain=[{d0:F2},{d1:F2}], genes={geneCount})";
         }
 
-        public override State GetNextState()
-        {
-            throw new NotImplementedException();
-        }
     }
 }

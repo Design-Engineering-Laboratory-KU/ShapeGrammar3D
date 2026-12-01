@@ -41,11 +41,6 @@ namespace ShapeGrammar3D.Classes.Rules
         // --- methods ---
         public override RuleIterationTarget IterationTarget => RuleIterationTarget.Studs;
 
-        public override void NewRuleParameters(Random random, SG_Shape ss) { }
-        public override SG_Rule CopyRule(SG_Rule rule)
-        {
-            throw new NotImplementedException();
-        }
         public override string RuleOperation(ref SG_Shape ss_ref, ref SG_Genotype gt)
         {
             SH_CrossSection_Beam def_crosec = ss_ref.Elems?
@@ -83,7 +78,6 @@ namespace ShapeGrammar3D.Classes.Rules
             }
 
             // rule no 41 
-
 
             var initialNodes = new List<SG_Node>();
             var initialElems = ss_ref.Elems.Where(e => e.Autorule == UT.RULE010_MARKER).ToList();
@@ -155,9 +149,7 @@ namespace ShapeGrammar3D.Classes.Rules
                 //    ss_ref.AddNewElement(newElem);
                 //}
 
-
             // }
-
 
             //for (int i = 0; i < initialElems.Count; i++)
             //{
@@ -223,19 +215,12 @@ namespace ShapeGrammar3D.Classes.Rules
             //        ss_ref.AddNewElement(newElem);
             //    }
 
-
                 //SG_Elem1D newElem = new SG_Elem1D(ln, -999, "3DAR2", new SH_CrossSection_Beam()) { Autorule = 2 }
-
 
             }
 
             return "Auto-rule 04-3D successfully applied.";
         }
-        public override State GetNextState()
-        {
-            throw new NotImplementedException();
-        }
-
 
     }
 }

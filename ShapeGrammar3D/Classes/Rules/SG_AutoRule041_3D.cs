@@ -44,11 +44,6 @@ namespace ShapeGrammar3D.Classes.Rules
         // --- methods ---
         public override RuleIterationTarget IterationTarget => RuleIterationTarget.Studs;
 
-        public override void NewRuleParameters(Random random, SG_Shape ss) { }
-        public override SG_Rule CopyRule(SG_Rule rule)
-        {
-            throw new NotImplementedException();
-        }
         public override string RuleOperation(ref SG_Shape ss_ref, ref SG_Genotype gt)
         {
             // inherit cross-section from existing elements; fall back to 10×10 rect
@@ -189,11 +184,6 @@ namespace ShapeGrammar3D.Classes.Rules
 
             return $"Auto-rule 041-3D: {addedCount} diagonals added from {relevantElems.Count} studs";
         }
-        public override State GetNextState()
-        {
-            throw new NotImplementedException();
-        }
-
 
     }
 }

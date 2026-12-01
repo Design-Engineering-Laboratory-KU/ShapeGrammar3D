@@ -26,7 +26,6 @@ namespace ShapeGrammar3D.Classes.Rules
         /// </summary>
         public double[] Domain { get; set; }
 
-
         // --- constructors ---
 
         public SG_AutoRule030_3D() { }
@@ -40,18 +39,9 @@ namespace ShapeGrammar3D.Classes.Rules
             RuleMarker = UT.RULE030_MARKER;
         }
 
-
     // --- methods ---
 
         public override RuleIterationTarget IterationTarget => RuleIterationTarget.Studs;
-
-        public override void NewRuleParameters(Random random, SG_Shape ss) { }
-
-        public override SG_Rule CopyRule(SG_Rule rule)
-        {
-            // Not implemented: keep behavior consistent with existing design.
-            throw new NotImplementedException();
-        }
 
         /// <summary>
         /// Apply the automatic rotation rule to the shape based on the genotype.
@@ -142,11 +132,5 @@ namespace ShapeGrammar3D.Classes.Rules
             return "Auto-rule 03-3D successfully applied.";
         }
 
-
-        public override State GetNextState()
-        {
-            // Not implemented in original; preserve existing behavior
-            throw new NotImplementedException();
-        }
     }
 }

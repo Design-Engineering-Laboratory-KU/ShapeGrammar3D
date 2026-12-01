@@ -28,12 +28,6 @@ namespace ShapeGrammar3D.Classes.Rules
         // --- methods ---
         public override RuleIterationTarget IterationTarget => RuleIterationTarget.Studs;
 
-        public override void NewRuleParameters(Random random, SG_Shape ss) { }
-        public override SG_Rule CopyRule(SG_Rule rule)
-        {
-            throw new NotImplementedException();
-        }
-
         /// <summary>
         /// Adds vertical-plane diagonals between the top chord (rule061 ties) and
         /// the bottom chord (rule063 ties) that share the same InitShape base
@@ -57,9 +51,5 @@ namespace ShapeGrammar3D.Classes.Rules
                 minRatio: MinRatio);
         }
 
-        public override State GetNextState()
-        {
-            throw new NotImplementedException();
-        }
     }
 }

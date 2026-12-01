@@ -55,11 +55,6 @@ namespace ShapeGrammar3D.Classes
             }
         }
 
-        internal void FindRange(ref int sid, ref object _, int rULE04_MARKER)
-        {
-            throw new NotImplementedException();
-        }
-
         public bool TryGetGeneSegment(int ruleMarker, out List<int> intSegment, out List<double> doubleSegment)
         {
             intSegment = new List<int>();

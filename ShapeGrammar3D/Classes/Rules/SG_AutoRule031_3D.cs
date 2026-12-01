@@ -34,13 +34,6 @@ namespace ShapeGrammar3D.Classes.Rules
 
         public override RuleIterationTarget IterationTarget => RuleIterationTarget.Studs;
 
-        public override void NewRuleParameters(Random random, SG_Shape ss) { }
-
-        public override SG_Rule CopyRule(SG_Rule rule)
-        {
-            throw new NotImplementedException();
-        }
-
         /// <summary>
         /// Genotype: marked range <see cref="UT.RULE031_MARKER"/> with paired int/double genes.
         /// Int gene == 0 → default angle (mid-domain); else double gene maps to <see cref="Domain"/>.
@@ -111,11 +104,6 @@ namespace ShapeGrammar3D.Classes.Rules
                     axis = Vector3d.YAxis;
             }
             return axis;
-        }
-
-        public override State GetNextState()
-        {
-            throw new NotImplementedException();
         }
 
         private List<SG_Element> CollectTargetElements(SG_Shape ss_ref)

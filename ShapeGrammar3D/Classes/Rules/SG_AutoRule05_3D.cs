@@ -42,11 +42,6 @@ namespace ShapeGrammar3D.Classes.Rules
         // --- methods ---
         public override RuleIterationTarget IterationTarget => RuleIterationTarget.Studs;
 
-        public override void NewRuleParameters(Random random, SG_Shape ss) { }
-        public override SG_Rule CopyRule(SG_Rule rule)
-        {
-            throw new NotImplementedException();
-        }
         public override string RuleOperation(ref SG_Shape ss_ref, ref SG_Genotype gt)
         {
             SH_CrossSection_Beam def_crosec = ss_ref.Elems?
@@ -187,8 +182,6 @@ namespace ShapeGrammar3D.Classes.Rules
                     
                 }
 
-
-
                 //// var rightElems = closestElms[0]; // initialElems.
                 //     // Where(e => e.Nodes[0].Pt.DistanceTo(re.Nodes[0].Pt) < UT.PRES).ToList();
                 //// var leftElems = closestElms[1]; //  initialElems.
@@ -222,11 +215,6 @@ namespace ShapeGrammar3D.Classes.Rules
 
             return "Auto-rule 05-3D successfully applied.";
         }
-        public override State GetNextState()
-        {
-            throw new NotImplementedException();
-        }
-
 
     }
 }

@@ -32,12 +32,6 @@ namespace ShapeGrammar3D.Classes.Rules
         // --- methods ---
         public override RuleIterationTarget IterationTarget => RuleIterationTarget.Studs;
 
-        public override void NewRuleParameters(Random random, SG_Shape ss) { }
-        public override SG_Rule CopyRule(SG_Rule rule)
-        {
-            throw new NotImplementedException();
-        }
-
         /// <summary>
         /// Adds braces between strut tips (RULE020) along the shared RULE010 base
         /// subdivision chain.
@@ -296,9 +290,5 @@ namespace ShapeGrammar3D.Classes.Rules
             return true;
         }
 
-        public override State GetNextState()
-        {
-            throw new NotImplementedException();
-        }
     }
 }

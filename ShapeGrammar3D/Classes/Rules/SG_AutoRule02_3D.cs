@@ -43,11 +43,6 @@ namespace ShapeGrammar3D.Classes.Rules
 
         public override RuleIterationTarget IterationTarget => RuleIterationTarget.Nodes;
 
-        public override void NewRuleParameters(Random random, SG_Shape ss) { }
-        public override SG_Rule CopyRule(SG_Rule rule)
-        {
-            throw new NotImplementedException();
-        }
         public override string RuleOperation(ref SG_Shape ss_ref, ref SG_Genotype gt)
         {
             int sid = -999, eid = -999;
@@ -169,11 +164,6 @@ namespace ShapeGrammar3D.Classes.Rules
 
             returnMessage += $"SG_AutoRule_02_3D: {strutCount} struts at {activeCount}/{eligible.Count} eligible nodes";
             return returnMessage;
-        }
-
-        public override State GetNextState()
-        {
-            throw new NotImplementedException();
         }
 
         /// <summary>

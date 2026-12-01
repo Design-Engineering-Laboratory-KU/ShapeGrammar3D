@@ -50,12 +50,10 @@ namespace ShapeGrammar3D.Components.RuleComponents
         {
             // --- variables ---
             string eName = "";
-            int option = -999;
             List<int> domain = new List<int>();
 
             // --- input ---
             if (!DA.GetData(0, ref eName)) return;
-            // if (!DA.GetData(1, ref option)) return;
             if (!DA.GetDataList(1, domain)) return;
 
             // --- solve ---

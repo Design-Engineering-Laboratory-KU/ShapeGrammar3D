@@ -20,24 +20,17 @@ namespace ShapeGrammar3D.Classes.Rules
     }
 
     [Serializable]
-    public abstract class SG_Rule : ISH_Rule
+    public abstract class SG_Rule
     {
         public State RuleState;
         public string Name;
         public int RuleMarker;
 
-        public SG_Rule()
-        { 
-            
-        }
-
-        public abstract void NewRuleParameters(Random random, SG_Shape ss);
-        public abstract SG_Rule CopyRule(SG_Rule rule);
-
-        public virtual string RuleOperation(ref SG_Shape _ss) { return ""; }
+        /// <summary>
+        /// Applies the rule to <paramref name="_ss"/>, reading its genes from
+        /// <paramref name="_st"/>. Returns a status message (null or empty when fine).
+        /// </summary>
         public virtual string RuleOperation(ref SG_Shape _ss, ref SG_Genotype _st) { return ""; }
-
-        public abstract State GetNextState();
 
         /// <summary>
         /// Describes what collection this rule iterates over when consuming genes.
@@ -76,22 +69,5 @@ namespace ShapeGrammar3D.Classes.Rules
             }
             return Math.Max(11, count + 2);
         }
-
-        // for child class
-        //public override void NewRuleParameters(Random random, SG_Shape ss) { }
-        //public override SG_Rule CopyRule(SG_Rule rule)
-        //{
-        //    throw new NotImplementedException();
-        //}
-        //public override string RuleOperation(ref SG_Shape ss_ref, ref SG_Genotype gt)
-        //{
-        //    throw new NotImplementedException();
-        //}
-        //public override State GetNextState()
-        //{
-        //    throw new NotImplementedException();
-        //}
     }
-
-
 }
